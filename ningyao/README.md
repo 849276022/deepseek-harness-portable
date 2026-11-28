@@ -24,20 +24,40 @@
 | 技能 | `data/skills/*/SKILL.md`，启动自动索引，模型按需取全文 |
 | 安全 | 密钥文件读取自动遮蔽；危险命令拦截；config 权限 600 |
 
-## 快速开始（Windows）
+## 安装（一键）
+
+不用先下压缩包。**把 `install.cmd` 和 `install.ps1` 下到同一个文件夹，双击 `install.cmd`**：
+
+<https://github.com/849276022/deepseek-harness-portable/releases/latest>
+
+它会自己做完这几步：
+
+1. 检查 Python（要 3.10+，没有就告诉你下载地址）
+2. 去 GitHub 取最新的 nyh 发行版（不取别的线）
+3. 下载、解压到 `%LOCALAPPDATA%\NingYaoHarness\app`
+4. 跑安装引导（填模型通道，QQ 可选）
+5. 建桌面快捷方式 + 卸载脚本
+
+再跑一遍就是升级：`app\data` 会原地保留（先挪出去、装完挪回来）。
+卸载用 `%LOCALAPPDATA%\NingYaoHarness\uninstall.cmd`。
+
+装完之后：
 
 ```bat
-:: 1. 解压到任意目录，双击或在终端里跑
-setup.ps1            :: 安装引导：人格、通道、自检、桌面快捷方式
-:: 2. 之后
-start.bat            :: 对话
-start.bat --web      :: 本地 Web UI（http://127.0.0.1:8899）
+start.bat              :: 对话
+start.bat --web        :: 本地 Web UI（http://127.0.0.1:8899）
 ```
 
-没有 PowerShell 权限时，直接用 Python：
+### 手动安装（没网 / 不想用安装器）
 
 ```bat
+:: 1. 解压 zip 到任意目录
+setup.ps1              :: 安装引导
+:: 或
 python setup.py
+```
+
+```bat
 python main.py
 python main.py --web
 python main.py --selftest
@@ -167,6 +187,7 @@ start.bat                    :: 菜单 [3] 也是这个
 
 ## 版本
 
+- v0.3.1：一键安装器（`install.cmd` + `install.ps1`）：自动取发行版、装到 LOCALAPPDATA、升级保留数据、建快捷方式与卸载脚本。
 - v0.3.0：内置 cron 调度器（builtin/script/prompt 三类任务）+ inbox 归并（去重、打勾、索引指针、备份）。
 - v0.2.0：新增 QQ 机器人接入（官方 API v2，自写 WebSocket），安装引导加 QQ 步骤。
 - v0.1.0：骨架、工具循环、记忆、会话、Web UI、安装引导。
