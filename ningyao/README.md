@@ -17,6 +17,8 @@
 | 记忆 | 内置 BM25（中文 bigram + 标题加权 + 短语加成），语料 = 记忆 + 技能 |
 | 会话 | 每条消息落 `data/sessions/*.jsonl`，支持 `--resume` 接上 |
 | 压缩 | 超预算时用模型摘要早期对话，失败退化为保留窗口 |
+| 调度 | 内置最小 cron（`data/jobs.json`），归并/索引/命令/提示词四类 |
+| 归并 | inbox → `refs/topics/`，去重 + 打勾 + 自动补索引指针 |
 | 界面 | CLI 交互 + 本地 Web UI（零依赖 `http.server`，只绑 127.0.0.1） |
 | QQ | 内置腾讯官方 QQ Bot API v2（自写 WebSocket，私聊/群 @） |
 | 技能 | `data/skills/*/SKILL.md`，启动自动索引，模型按需取全文 |
@@ -83,6 +85,49 @@ nyh/
   向量层在 Hermes 上实测过，top1 没提升，不重复造。
 - **密钥不进上下文**：`read_file` 命中配置/凭据类文件时自动遮蔽 key 字段。
 
+## 定时任务与记忆归并
+
+nyh 自带最小 cron 和 inbox 归并，不依赖 Hermes 的调度器——备胎也要能自己过日子。
+
+### 记忆归并
+
+```bat
+python main.py --merge
+```
+
+- 扫 `data/memory/inbox/*.md`，按 `- HH:MM [主题] 正文  (来源)` 解析
+- 按主题写到 `data/memory/refs/topics/<主题>.md`；相同正文自动去重
+- 处理过的行打 `[✓]`，二次运行不会重复
+- `MEMORY.md` 里自动补主题指针（`## 自动归并主题` 节），L0 不会膨胀
+- 归并前备份 MEMORY 到 `memory/backups/`，留最近 5 份
+
+### 定时任务
+
+```bat
+python main.py --sched
+```
+
+读 `data/jobs.json`，标准 5 段 cron（分 时 日 月 周，0/7 = 周日）。三种任务：
+
+| type | 干什么 |
+|---|---|
+| `builtin` | `task` 取 `merge`（归并）或 `index`（重建检索索引） |
+| `script` | 跑一条 bash 命令（适合外部同步脚本），5 分钟超时 |
+| `prompt` | 跑一轮 agent（会话 `job_<id>`，可续），适合简报、巡检 |
+
+```jsonc
+[
+  { "id": "merge-twice-daily", "cron": "0 12,20 * * *", "type": "builtin", "task": "merge", "enabled": true },
+  { "id": "daily-brief", "cron": "0 8 * * *", "type": "prompt",
+    "prompt": "用 recall 汇总昨天的记忆条目，三句话给我。" }
+]
+```
+
+同一任务同一分钟只触发一次，执行状态写 `data/jobs_state.json`
+（`last_fired` / `last_status` / `last_error` / `duration_s`）。
+
+默认装好两个：12:00/20:00 归并、03:30 重建索引。
+
 ## QQ 机器人（内置）
 
 内置腾讯官方 QQ Bot API v2 接入：WebSocket 长连接 + REST 发消息，**零第三方依赖**
@@ -122,5 +167,6 @@ start.bat                    :: 菜单 [3] 也是这个
 
 ## 版本
 
+- v0.3.0：内置 cron 调度器（builtin/script/prompt 三类任务）+ inbox 归并（去重、打勾、索引指针、备份）。
 - v0.2.0：新增 QQ 机器人接入（官方 API v2，自写 WebSocket），安装引导加 QQ 步骤。
 - v0.1.0：骨架、工具循环、记忆、会话、Web UI、安装引导。

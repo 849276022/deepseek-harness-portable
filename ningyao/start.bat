@@ -33,16 +33,20 @@ echo   ----------------
 echo   [1] Chat (CLI)
 echo   [2] Web UI  http://127.0.0.1:8899
 echo   [3] QQ Bot
-echo   [4] Status
-echo   [5] Self test
+echo   [4] Scheduler  (cron jobs)
+echo   [5] Merge memory now
+echo   [6] Status
+echo   [7] Self test
 echo   [0] Exit
 echo.
 set /p "SEL=Choose: "
 if "%SEL%"=="1" goto chat
 if "%SEL%"=="2" goto web
 if "%SEL%"=="3" goto qq
-if "%SEL%"=="4" goto status
-if "%SEL%"=="5" goto selftest
+if "%SEL%"=="4" goto sched
+if "%SEL%"=="5" goto merge
+if "%SEL%"=="6" goto status
+if "%SEL%"=="7" goto selftest
 if "%SEL%"=="0" goto end
 goto menu
 
@@ -56,6 +60,15 @@ goto menu
 
 :qq
 "%PY%" "%~dp0main.py" --qq
+goto menu
+
+:sched
+"%PY%" "%~dp0main.py" --sched
+goto menu
+
+:merge
+"%PY%" "%~dp0main.py" --merge
+pause
 goto menu
 
 :status

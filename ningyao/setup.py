@@ -136,6 +136,15 @@ def seed_templates(name, user):
         ex.mkdir(parents=True)
         (ex / "SKILL.md").write_text(EXAMPLE_SKILL, encoding="utf-8")
         made.append("skills/example")
+    jobs = config.HOME / "jobs.json"
+    if not jobs.exists():
+        jobs.write_text(json.dumps([
+            {"id": "merge-twice-daily", "cron": "0 12,20 * * *",
+             "type": "builtin", "task": "merge", "enabled": True},
+            {"id": "reindex-nightly", "cron": "30 3 * * *",
+             "type": "builtin", "task": "index", "enabled": True},
+        ], ensure_ascii=False, indent=2), encoding="utf-8")
+        made.append("jobs.json（归并 12:00/20:00 + 索引 03:30）")
     return made
 
 

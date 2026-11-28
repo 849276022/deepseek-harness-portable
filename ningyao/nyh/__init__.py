@@ -4,5 +4,5 @@
 不依赖任何框架：模型通道走 OpenAI 兼容 HTTP，检索走内置 BM25，
 工具循环自己写。可以整个目录搬走、换机器改名都不丢人格。
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = ["config", "persona", "memory", "tools", "agent", "cli"]

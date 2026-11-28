@@ -102,6 +102,8 @@ def main(argv=None):
     ap.add_argument("--web", action="store_true", help="启动本地 Web UI")
     ap.add_argument("--qq", action="store_true", help="启动 QQ 机器人")
     ap.add_argument("--qq-check", action="store_true", help="验证 QQ 凭据（不建连接）")
+    ap.add_argument("--merge", action="store_true", help="把 inbox 归并进 refs")
+    ap.add_argument("--sched", action="store_true", help="启动定时任务调度器")
     ap.add_argument("--port", type=int, help="Web 端口，默认 8899")
     a = ap.parse_args(argv)
 
@@ -110,6 +112,14 @@ def main(argv=None):
     if a.qq or a.qq_check:
         from . import qq
         return qq.check() if a.qq_check else qq.run()
+
+    if a.merge:
+        from . import merge
+        return merge.run()
+
+    if a.sched:
+        from . import sched
+        return sched.run()
 
     if a.web:
         from . import web
