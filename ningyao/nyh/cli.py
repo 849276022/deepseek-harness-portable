@@ -100,6 +100,7 @@ def main(argv=None):
     ap.add_argument("--tools", action="store_true", help="列出工具")
     ap.add_argument("--rebuild-index", action="store_true", help="重建记忆索引")
     ap.add_argument("--web", action="store_true", help="启动本地 Web UI")
+    ap.add_argument("--desktop", action="store_true", help="桌面版窗口（tkinter）")
     ap.add_argument("--qq", action="store_true", help="启动 QQ 机器人")
     ap.add_argument("--qq-check", action="store_true", help="验证 QQ 凭据（不建连接）")
     ap.add_argument("--merge", action="store_true", help="把 inbox 归并进 refs")
@@ -120,6 +121,11 @@ def main(argv=None):
     if a.sched:
         from . import sched
         return sched.run()
+
+    if a.desktop:
+        from . import desktop
+        desktop.main()
+        return 0
 
     if a.web:
         from . import web

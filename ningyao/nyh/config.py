@@ -9,7 +9,11 @@ import os
 import pathlib
 
 PKG_DIR = pathlib.Path(__file__).resolve().parent          # .../nyh
-ROOT_DIR = PKG_DIR.parent                                   # 安装根
+if getattr(__import__("sys"), "frozen", False):
+    # PyInstaller onefile: __file__ lives in a temp dir, the exe's folder is home
+    ROOT_DIR = pathlib.Path(__import__("sys").executable).resolve().parent
+else:
+    ROOT_DIR = PKG_DIR.parent                                   # 安装根
 
 # 数据根：环境变量 > 安装根/data > ~/.nyh
 HOME = pathlib.Path(os.environ.get("NYH_HOME") or (ROOT_DIR / "data"))

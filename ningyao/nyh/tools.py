@@ -192,7 +192,8 @@ def t_run_cmd(command, timeout=120, cfg=None):
             return "已拦截：命令命中危险模式，不自动执行。"
     shell = ["bash", "-lc"] if os.name != "nt" else ["bash", "-lc"]
     try:
-        r = subprocess.run(shell + [command], capture_output=True, text=True,
+        r = subprocess.run(shell + [command], capture_output=True,
+                           encoding="utf-8", errors="replace",
                            timeout=int(timeout), cwd=config.workdir(cfg))
     except FileNotFoundError:
         return "找不到 bash。Windows 需要 Git for Windows 的 bash。"

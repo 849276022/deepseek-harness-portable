@@ -24,31 +24,46 @@
 | 技能 | `data/skills/*/SKILL.md`，启动自动索引，模型按需取全文 |
 | 安全 | 密钥文件读取自动遮蔽；危险命令拦截；config 权限 600 |
 
-## 安装（一键）
+## 安装（双击 Setup.exe）
 
-不用先下压缩包。**把 `install.cmd` 和 `install.ps1` 下到同一个文件夹，双击 `install.cmd`**：
+下载 **`NingYaoHarness-Setup.exe`**，双击：
 
 <https://github.com/849276022/deepseek-harness-portable/releases/latest>
 
 它会自己做完这几步：
 
-1. 检查 Python（要 3.10+，没有就告诉你下载地址）
-2. 去 GitHub 取最新的 nyh 发行版（不取别的线）
-3. 下载、解压到 `%LOCALAPPDATA%\NingYaoHarness\app`
-4. 跑安装引导（填模型通道，QQ 可选）
-5. 建桌面快捷方式 + 卸载脚本
+1. 解压到 `%LOCALAPPDATA%\NingYaoHarness\app`
+2. 放桌面版程序（`NingYaoHarness.exe`）
+3. 让你填模型通道（接口地址 / 模型 / API Key），写进本机 `config.json`
+4. 建桌面快捷方式
 
-再跑一遍就是升级：`app\data` 会原地保留（先挪出去、装完挪回来）。
-卸载用 `%LOCALAPPDATA%\NingYaoHarness\uninstall.cmd`。
+装完桌面上出现「NingYao Harness」，**双击就是聊天窗口，不用开终端**。
 
-装完之后：
+- 断网也能装：源码和桌面版都内嵌在 Setup.exe 里（约 21 MB）
+- 升级：再跑一次 Setup.exe，`app\data` 原地保留
+- 卸载：`%LOCALAPPDATA%\NingYaoHarness\uninstall.cmd`
+
+### 桌面版长什么样
+
+- 顶栏：版本 + 当前模型
+- 右上「新对话」，左下输入框（Enter 发送，Shift+Enter 换行）
+- 调用工具时对话里会出现一行灰字（`· recall`），不会闷着不动
+- 窗口模式没有控制台，启动失败会弹窗并写 `logs\desktop-error.log`
+
+### 命令行 / Web UI 也还在
 
 ```bat
-start.bat              :: 对话
-start.bat --web        :: 本地 Web UI（http://127.0.0.1:8899）
+python main.py --desktop   :: 桌面版（不打包也能跑）
+python main.py             :: CLI
+python main.py --web       :: Web UI（http://127.0.0.1:8899）
 ```
 
-### 手动安装（没网 / 不想用安装器）
+### 备选：脚本版安装器（不用 exe）
+
+把 `install.cmd` 和 `install.ps1` 下到同一个文件夹，双击 `install.cmd`——它会现取 GitHub
+上的最新发行版再装，适合想改脚本或用旧机器的情况。再跑一遍同样是升级、数据保留。
+
+### 手动安装（完全不想用安装器）
 
 ```bat
 :: 1. 解压 zip 到任意目录
@@ -187,6 +202,7 @@ start.bat                    :: 菜单 [3] 也是这个
 
 ## 版本
 
+- v0.4.0：桌面版（tkinter 窗口）+ Setup.exe（双击安装、内嵌源码与桌面版、断网可装）。
 - v0.3.1：一键安装器（`install.cmd` + `install.ps1`）：自动取发行版、装到 LOCALAPPDATA、升级保留数据、建快捷方式与卸载脚本。
 - v0.3.0：内置 cron 调度器（builtin/script/prompt 三类任务）+ inbox 归并（去重、打勾、索引指针、备份）。
 - v0.2.0：新增 QQ 机器人接入（官方 API v2，自写 WebSocket），安装引导加 QQ 步骤。
