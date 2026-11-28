@@ -165,3 +165,16 @@ node src/apps/cli/lib/bin.js web --port 8080
 - [DeepSeek Harness 上游仓库](https://github.com/deepseek-ai/deepseek-harness)
 - [QQ 开放平台](https://q.qq.com)
 - [问题反馈](https://github.com/849276022/deepseek-harness-portable/issues)
+
+## 另一个发行：宁姚 Harness（nyh）
+
+本仓库同时托管一套自研骨架：[`ningyao/`](ningyao/)。它不依赖 dsh、不依赖任何框架——
+人格、记忆（内置 BM25）、工具循环、会话持久化、本地 Web UI 全在一套 Python 代码里，
+带 Windows 安装引导。解压后：
+
+```bat
+cd ningyao
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+
+详细说明见 [ningyao/README.md](ningyao/README.md)。

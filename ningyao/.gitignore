@@ -1,0 +1,14 @@
+# 数据与密钥不进仓库
+data/
+runtime/
+__pycache__/
+*.pyc
+*.log
+sessions/
+config.json
+.index.json
+
+# 发布产物
+dist/
+*.zip
+*.tar.gz
