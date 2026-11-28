@@ -101,6 +101,9 @@ SECRET_RE = [
     re.compile(r"\b(AK[A-Za-z0-9]{10,})"),
     re.compile(r'"api_key"\s*:\s*"([^"]{8,})"'),
     re.compile(r'"apiKey"\s*:\s*"([^"]{8,})"'),
+    re.compile(r'"app_secret"\s*:\s*"([^"]{8,})"'),
+    re.compile(r'"clientSecret"\s*:\s*"([^"]{8,})"'),
+    re.compile(r'"appSecret"\s*:\s*"([^"]{8,})"'),
 ]
 
 

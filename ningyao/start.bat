@@ -2,35 +2,81 @@
 setlocal
 cd /d "%~dp0."
 
-rem 优先用内置运行时（便携包自带），其次系统 Python
+rem Prefer bundled runtime, then system Python
 if exist "%~dp0runtime\python\python.exe" (
   set "PY=%~dp0runtime\python\python.exe"
-  goto run
+  goto found
 )
 if defined NYH_PYTHON (
   set "PY=%NYH_PYTHON%"
-  goto run
+  goto found
 )
 where python >nul 2>nul
 if errorlevel 1 goto trypy
 set "PY=python"
-goto run
+goto found
 
 :trypy
 where py >nul 2>nul
 if errorlevel 1 goto nopython
 set "PY=py -3"
-goto run
+goto found
 
-:run
+:found
+if not "%~1"=="" goto passthru
+
+:menu
+cls
+echo.
+echo   NingYao Harness
+echo   ----------------
+echo   [1] Chat (CLI)
+echo   [2] Web UI  http://127.0.0.1:8899
+echo   [3] QQ Bot
+echo   [4] Status
+echo   [5] Self test
+echo   [0] Exit
+echo.
+set /p "SEL=Choose: "
+if "%SEL%"=="1" goto chat
+if "%SEL%"=="2" goto web
+if "%SEL%"=="3" goto qq
+if "%SEL%"=="4" goto status
+if "%SEL%"=="5" goto selftest
+if "%SEL%"=="0" goto end
+goto menu
+
+:chat
+"%PY%" "%~dp0main.py"
+goto menu
+
+:web
+"%PY%" "%~dp0main.py" --web
+goto menu
+
+:qq
+"%PY%" "%~dp0main.py" --qq
+goto menu
+
+:status
+"%PY%" "%~dp0main.py" --status
+pause
+goto menu
+
+:selftest
+"%PY%" "%~dp0main.py" --selftest
+pause
+goto menu
+
+:passthru
 "%PY%" "%~dp0main.py" %*
 goto end
 
 :nopython
 echo.
-echo  [X] 没找到 Python。
-echo      装 Python 3.10+ 后重跑，或把便携版 python 放到 runtime\python\python.exe。
-echo      下载：https://www.python.org/downloads/
+echo  [X] Python not found.
+echo      Install Python 3.10+ from https://www.python.org/downloads/
+echo      or put a portable python at runtime\python\python.exe
 echo.
 pause
 

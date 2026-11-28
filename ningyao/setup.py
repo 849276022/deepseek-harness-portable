@@ -314,7 +314,22 @@ def main(argv=None):
         if not ok and interactive:
             say("    可以先写进配置，之后再改 config.json。")
 
-    say("\n[3/4] 保存配置")
+    say("\n[3/5] QQ 机器人（可选）")
+    qc = dict(cfg.get("qq") or {})
+    if interactive and ask("  现在配 QQ 机器人吗？(y/N)", "N").lower() == "y":
+        aid = ask("  AppID（q.qq.com 机器人设置里拿）", qc.get("app_id", ""))
+        sec = getpass.getpass("  AppSecret（输入不回显）：").strip() or qc.get("app_secret", "")
+        if aid and sec:
+            qc.update({"app_id": aid, "app_secret": sec})
+            cfg["qq"] = qc
+            say("  · 已保存。验证：python main.py --qq-check")
+            say("  · 注意：同一个 AppID 不要和别的客户端同时在线（会抢消息）。")
+        else:
+            say("  · AppID/AppSecret 不完整，先跳过。")
+    else:
+        say("  · 跳过（之后在 config.json 的 qq 段填，或用环境变量 QQ_APP_ID / QQ_CLIENT_SECRET）")
+
+    say("\n[4/5] 保存配置")
     config.save(cfg)
     try:
         os.chmod(config.CONFIG_PATH, 0o600)
@@ -322,7 +337,7 @@ def main(argv=None):
         pass
     say(f"  · {config.CONFIG_PATH}（权限 600，含密钥，不会进仓库）")
 
-    say("\n[4/4] 启动入口")
+    say("\n[5/5] 启动入口")
     shortcut = make_shortcut() if interactive else None
     say("  · " + (f"桌面快捷方式：{shortcut}" if shortcut else "未建快捷方式（可手动跑 start.bat）"))
 

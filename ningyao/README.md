@@ -18,6 +18,7 @@
 | 会话 | 每条消息落 `data/sessions/*.jsonl`，支持 `--resume` 接上 |
 | 压缩 | 超预算时用模型摘要早期对话，失败退化为保留窗口 |
 | 界面 | CLI 交互 + 本地 Web UI（零依赖 `http.server`，只绑 127.0.0.1） |
+| QQ | 内置腾讯官方 QQ Bot API v2（自写 WebSocket，私聊/群 @） |
 | 技能 | `data/skills/*/SKILL.md`，启动自动索引，模型按需取全文 |
 | 安全 | 密钥文件读取自动遮蔽；危险命令拦截；config 权限 600 |
 
@@ -82,13 +83,44 @@ nyh/
   向量层在 Hermes 上实测过，top1 没提升，不重复造。
 - **密钥不进上下文**：`read_file` 命中配置/凭据类文件时自动遮蔽 key 字段。
 
+## QQ 机器人（内置）
+
+内置腾讯官方 QQ Bot API v2 接入：WebSocket 长连接 + REST 发消息，**零第三方依赖**
+（WebSocket 客户端是自己写的，不装 websockets/aiohttp）。
+
+```jsonc
+// data/config.json
+"qq": { "app_id": "你的 AppID", "app_secret": "你的 AppSecret" }
+```
+
+也可以不写配置，用环境变量 `QQ_APP_ID` / `QQ_CLIENT_SECRET`（适合和别的服务共用凭据）。
+
+```bat
+python main.py --qq-check    :: 只验证凭据与网关，不建立连接
+python main.py --qq          :: 启动机器人
+start.bat                    :: 菜单 [3] 也是这个
+```
+
+接入细节：
+
+- 事件：`C2C_MESSAGE_CREATE`（私聊）、`GROUP_AT_MESSAGE_CREATE`（群里被 @）
+- 会话：每个用户/群一份独立会话（`qq_<hash>`），存在 `data/sessions/`，重启能接上
+- 回复：按 4000 字分段，段落优先，不用硬切
+- 心跳：Hello 间隔的 80%，断线按 2/5/10/30/60 秒退避重连，有 session 时走 Resume
+- 去重：按消息 id 保留最近 1000 条
+
+**⚠️ 同一个 AppID，同一时间只能有一个客户端在线。** 如果 Hermes 的 qqbot（或别的
+框架）也在用这个 bot，两边会抢消息——先停掉一边，或者去开放平台建第二个机器人。
+`--qq-check` 只调 token 和网关，不建 WS 连接，不会影响正在跑的那个。
+
 ## 已知限制
 
-- 还没有 QQ / 微信接入（这一版是 CLI + 本地 Web）；
+- 还没有微信接入（QQ 已内置，见上节）；
 - 压缩是摘要式，超长会话仍可能丢细节；
 - Web UI 单用户、无鉴权，只绑回环地址；
 - 检索是纯 Python BM25，冷启动建索引约 2-3 秒（之后走缓存）。
 
 ## 版本
 
+- v0.2.0：新增 QQ 机器人接入（官方 API v2，自写 WebSocket），安装引导加 QQ 步骤。
 - v0.1.0：骨架、工具循环、记忆、会话、Web UI、安装引导。

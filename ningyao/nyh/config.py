@@ -47,6 +47,7 @@ DEFAULT_CONFIG = {
         "workdir": "",
     },
     "ui": {"port": 8899, "host": "127.0.0.1"},
+    "qq": {"app_id": "", "app_secret": "", "sandbox": False},
     "persona": {"soul": "soul/SOUL.md", "user": "soul/USER.md",
                 "memory": "memory/MEMORY.md", "memory_chars": 16000},
 }
