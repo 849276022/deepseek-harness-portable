@@ -1,0 +1,219 @@
+# -*- coding: utf-8 -*-
+"""Agent 骨架：通道调用、工具循环、会话持久化、上下文压缩。
+
+设计原则：
+1. 一个失败不能炸整轮：工具错误进消息、通道错误走 fallback。
+2. 上下文有预算：超了就压缩老对话（摘要优先，失败退化为丢弃）。
+3. 会话落盘：每条消息都写 jsonl，重启能接上。
+"""
+import datetime
+import json
+import os
+import pathlib
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from . import config, persona, tools
+
+
+class Provider:
+    def __init__(self, pcfg):
+        self.name = pcfg.get("name") or "custom"
+        self.base_url = (pcfg.get("base_url") or "").rstrip("/")
+        self.api_key = pcfg.get("api_key") or ""
+        self.model = pcfg.get("model") or ""
+
+    def ready(self):
+        return bool(self.base_url and self.api_key and self.model)
+
+    def chat(self, messages, tool_schemas, temperature=0.3, timeout=180):
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "stream": False,
+        }
+        if tool_schemas:
+            body["tools"] = tool_schemas
+            body["tool_choice"] = "auto"
+        url = self.base_url + "/chat/completions"
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method="POST", headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + self.api_key,
+        })
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+
+def providers(cfg=None):
+    cfg = cfg or config.load()
+    out = []
+    p = cfg.get("provider") or {}
+    if p:
+        out.append(Provider(p))
+    for f in cfg.get("fallbacks") or []:
+        if isinstance(f, dict):
+            out.append(Provider(f))
+    return [p for p in out if p.ready()]
+
+
+class Session:
+    """一个对话 = 一个 jsonl 文件。system 不落盘（每次按最新人格重建）。"""
+
+    def __init__(self, sid=None, messages=None, path=None):
+        config.ensure_dirs()
+        self.sid = sid or datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.path = pathlib.Path(path) if path else (config.SESSION_DIR / f"{self.sid}.jsonl")
+        self.messages = messages or []
+        self._lock = threading.Lock()
+
+    def append(self, msg):
+        with self._lock:
+            self.messages.append(msg)
+            with open(self.path, "a", encoding="utf-8") as f:
+                rec = dict(msg)
+                rec["ts"] = datetime.datetime.now().isoformat(timespec="seconds")
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    @classmethod
+    def load(cls, sid):
+        p = config.SESSION_DIR / f"{sid}.jsonl"
+        if not p.exists():
+            raise RuntimeError(f"会话不存在：{p}")
+        msgs = []
+        for line in p.read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            rec.pop("ts", None)
+            msgs.append(rec)
+        return cls(sid=sid, messages=msgs, path=p)
+
+    @classmethod
+    def latest(cls):
+        files = sorted(config.SESSION_DIR.glob("*.jsonl"))
+        if not files:
+            return None
+        return cls.load(files[-1].stem)
+
+
+class Agent:
+    def __init__(self, session=None, cfg=None, on_event=None):
+        self.cfg = cfg or config.load()
+        self.session = session or Session()
+        self.on_event = on_event or (lambda kind, data: None)
+        self.system = persona.build()
+        self._prov = None
+
+    # -------------------------------------------------- 通道
+    def _provider_chain(self):
+        if self._prov is None:
+            self._prov = providers(self.cfg)
+        return self._prov
+
+    def _chat(self, messages, use_tools=True):
+        chain = self._provider_chain()
+        if not chain:
+            raise RuntimeError("没有可用通道：先跑 setup 填 base_url/api_key/model")
+        last = None
+        for p in chain:
+            for attempt in range(2):
+                try:
+                    return p.chat(messages, tools.SCHEMAS if use_tools else None,
+                                  temperature=float((self.cfg.get("agent") or {}).get("temperature", 0.3)),
+                                  timeout=int((self.cfg.get("agent") or {}).get("timeout", 180)))
+                except urllib.error.HTTPError as e:
+                    last = f"{p.name} HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:200]}"
+                    break  # 4xx/5xx 换下一个通道，不重试
+                except Exception as e:
+                    last = f"{p.name}: {type(e).__name__}: {e}"
+                    time.sleep(1.2 * (attempt + 1))
+        raise RuntimeError(f"所有通道都失败：{last}")
+
+    # -------------------------------------------------- 上下文
+    def _total_chars(self):
+        return sum(len(str(m.get("content") or "")) for m in self.session.messages)
+
+    def _compress(self):
+        limit = int((self.cfg.get("agent") or {}).get("context_chars", 60000))
+        msgs = self.session.messages
+        # 单条超长先截断（保留头尾），否则一条消息就能把预算占满
+        for m in msgs:
+            c = m.get("content")
+            if isinstance(c, str) and len(c) > 12000:
+                m["content"] = c[:6000] + "\n…（单条已截断）…\n" + c[-3000:]
+        if self._total_chars() <= limit:
+            return
+        keep = max(2, int((self.cfg.get("agent") or {}).get("compress_keep_turns", 6)))
+        if len(msgs) <= keep:
+            return
+        cut = len(msgs) - keep
+        old = msgs[:cut]
+        if not old:
+            return
+        summary = ""
+        try:
+            req = [{"role": "system", "content": "把下面这段旧对话压缩成要点，保留：做过什么、结论、待办、用户偏好。不超过 300 字。"},
+                   {"role": "user", "content": "\n".join(
+                       f"{m.get('role')}：{str(m.get('content'))[:400]}" for m in old)[:12000]}]
+            r = self._chat(req, use_tools=False)
+            summary = (r["choices"][0]["message"].get("content") or "").strip()
+        except Exception as e:
+            summary = f"（早期对话压缩失败：{e}）"
+        note = {"role": "assistant", "content": f"[早期对话摘要]\n{summary}"}
+        self.session.messages = [note] + msgs[cut:]
+        self.on_event("compress", {"dropped": len(old), "summary_chars": len(summary)})
+
+    # -------------------------------------------------- 主循环
+    def run(self, user_text):
+        self._compress()
+        self.session.append({"role": "user", "content": user_text})
+        rounds = 0
+        max_rounds = int((self.cfg.get("agent") or {}).get("max_rounds", 14))
+        while rounds < max_rounds:
+            rounds += 1
+            messages = [{"role": "system", "content": self.system}] + self.session.messages
+            try:
+                resp = self._chat(messages)
+            except Exception as e:
+                self.on_event("error", {"message": str(e)})
+                return f"（通道出错：{e}）"
+            msg = resp["choices"][0]["message"]
+            calls = msg.get("tool_calls") or []
+            text = (msg.get("content") or "").strip()
+            if text:
+                self.on_event("text", {"text": text})
+            if not calls:
+                if not text:
+                    # 有些模型在工具后返回空串；强制一次不调工具的收尾，别让用户等到空白
+                    try:
+                        r2 = self._chat(messages + [{"role": "user",
+                            "content": "用一两句话把刚才的结果说给用户，不要再调工具。"}],
+                            use_tools=False)
+                        text = (r2["choices"][0]["message"].get("content") or "").strip()
+                        if text:
+                            self.on_event("text", {"text": text})
+                    except Exception:
+                        pass
+                self.session.append({"role": "assistant", "content": text})
+                return text
+            self.session.append({"role": "assistant", "content": msg.get("content") or "",
+                                 "tool_calls": calls})
+            for c in calls:
+                name = c["function"]["name"]
+                raw = c["function"].get("arguments") or "{}"
+                try:
+                    args = json.loads(raw) if isinstance(raw, str) else (raw or {})
+                except Exception:
+                    args = {}
+                self.on_event("tool_call", {"name": name, "args": args})
+                result = tools.execute(name, args, cfg=self.cfg)
+                self.on_event("tool_result", {"name": name, "result": result})
+                self.session.append({"role": "tool", "tool_call_id": c.get("id"), "content": result})
+        tail = "（工具轮数到上限，先停。）"
+        self.session.append({"role": "assistant", "content": tail})
+        return tail
