@@ -7,13 +7,22 @@ import os
 import socket
 import struct
 import sys
+import tempfile
 import threading
 import time
 import unittest
 
+# 测试完全隔离：用临时数据根，不碰用户自己的 data/
+_TMP = tempfile.mkdtemp(prefix="nyh-test-")
+os.environ["NYH_HOME"] = _TMP
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from nyh import qq  # noqa: E402
+from nyh import config, qq  # noqa: E402
+
+config.ensure_dirs()
+if not (config.SOUL_DIR / "SOUL.md").exists():
+    (config.SOUL_DIR / "SOUL.md").write_text("# 测试人格\n", encoding="utf-8")
+
 
 
 class MockWSServer:
