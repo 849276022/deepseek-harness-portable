@@ -17,6 +17,9 @@ if not exist "%NODE_EXE%" (
     exit /b 1
 )
 
+REM Optional: data\paths.json can point workspace / sessions to custom dirs
+if exist "%~dp0scripts\apply-paths.mjs" "%NODE_EXE%" "%~dp0scripts\apply-paths.mjs" "%~dp0."
+
 REM Always install pnpm@11 locally to avoid system version conflicts
 echo [First Run] Installing pnpm 11.x...
 cmd /c ""%NPM_EXE%" install -g pnpm@11"

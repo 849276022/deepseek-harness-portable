@@ -118,7 +118,22 @@ jobs:
           cp self/scripts/install-qqbot.mjs portable/scripts/
           node --check portable/scripts/install-qqbot.mjs
           echo "OK: install-qqbot.mjs bundled and syntax-checked"
+          cp self/scripts/apply-paths.mjs portable/scripts/
+          node --check portable/scripts/apply-paths.mjs
+          echo "OK: apply-paths.mjs bundled and syntax-checked"
           ls -la portable/scripts/
+
+      - name: Test apply-paths.mjs
+        run: |
+          rm -rf /tmp/pathtest && mkdir -p /tmp/pathtest/data /tmp/pathtest/scripts
+          cp self/scripts/apply-paths.mjs /tmp/pathtest/scripts/
+          printf '{"workspace":"/tmp/pathtest/ws","sessions":"/tmp/pathtest/sess"}\n' > /tmp/pathtest/data/paths.json
+          DSH_HOME=/tmp/pathtest/data/.dsh node /tmp/pathtest/scripts/apply-paths.mjs /tmp/pathtest
+          node -e "const s=require('/tmp/pathtest/data/.dsh/storages/workspace.json');const e=Object.values(s.tables.environments);if(!e.length||e[0].resources[0].path!='/tmp/pathtest/ws'){console.error('FAIL workspace record');process.exit(1)};console.log('OK workspace record')"
+          test -L /tmp/pathtest/data/.dsh/sessions && echo "OK sessions link"
+          # idempotent re-run must not duplicate the workspace
+          DSH_HOME=/tmp/pathtest/data/.dsh node /tmp/pathtest/scripts/apply-paths.mjs /tmp/pathtest
+          node -e "const s=require('/tmp/pathtest/data/.dsh/storages/workspace.json');if(Object.keys(s.tables.workspaces).length!==1){console.error('FAIL duplicate workspace');process.exit(1)};console.log('OK idempotent')"
 
       - name: Create launcher scripts
         run: |
@@ -170,6 +185,18 @@ jobs:
             '' \
             'A model API key must be configured in the Web UI (Settings -> Models) first,' \
             'otherwise the bot replies with MISSING_CREDENTIAL.' \
+            '' \
+            '## Custom workspace / sessions dirs (data/paths.json)' \
+            '' \
+            'Create data/paths.json to point the default workspace or the session' \
+            'folder somewhere else (e.g. after moving to another PC):' \
+            '' \
+            '    { "workspace": "H:\\work", "sessions": "H:\\sess" }' \
+            '' \
+            'Both keys are optional. The launcher applies them before start:' \
+            'workspace is registered in data/.dsh/storages/workspace.json,' \
+            'sessions is linked (junction on Windows) to data/.dsh/sessions.' \
+            'Leave them empty to keep the portable defaults.' \
             '' \
             '## Requirements' \
             '' \

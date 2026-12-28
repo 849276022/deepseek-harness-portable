@@ -6,6 +6,11 @@ export DSH_HOME="$(pwd)/data/.dsh"
 export DSH_AGENTS_HOME="$(pwd)/data/.agents"
 QQ_ENV="$(pwd)/data/qqbot.env"
 
+# Optional: data/paths.json can point workspace / sessions to custom dirs
+if [ -f scripts/apply-paths.mjs ] && command -v node >/dev/null 2>&1; then
+    node scripts/apply-paths.mjs "$(pwd)" || true
+fi
+
 if [ ! -d "src/node_modules" ]; then
     echo "[First Run] Installing dependencies, this takes a few minutes..."
     (cd src && pnpm install --shamefully-hoist --frozen-lockfile) || {

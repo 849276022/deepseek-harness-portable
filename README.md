@@ -15,7 +15,7 @@ DeepSeek Harness 的便携版本，内置 Node.js 运行时，解压即用，并
 
 从 [Releases](https://github.com/849276022/deepseek-harness-portable/releases) 页面下载最新版本。
 
-当前版本：**v0.3.7**（安装包 `DeepSeekHarness-Portable.tar.gz`，约 109MB，同步官方 dsh-v0.2.1-alpha.2）
+当前版本：**v0.3.8**（安装包 `DeepSeekHarness-Portable.tar.gz`，约 109MB，同步官方 dsh-v0.2.1-alpha.2）
 
 ## 使用方法
 
@@ -79,9 +79,27 @@ DeepSeekHarness/
 ├── data/                  # 用户数据（运行后生成，便于备份）
 │   ├── .dsh/              # Harness 配置
 │   ├── .agents/           # 智能体数据
-│   └── qqbot.env          # QQ 凭据（本地私有）
+│   ├── qqbot.env          # QQ 凭据（本地私有）
+│   └── paths.json         # 可选：自定义工作区 / 会话目录
 └── README.md
 ```
+
+## 自定义工作区 / 会话目录（data/paths.json，v0.3.8+）
+
+换电脑后工作区、会话目录想跟着改，不用动 launcher，改 `data/paths.json` 就行（没有就自己建）：
+
+```json
+{
+  "workspace": "H:\\work",
+  "sessions": "H:\\sess"
+}
+```
+
+- `workspace`：Web UI 里默认打开的工作区目录。launcher 启动前会建好目录并把项目记录写进 `data/.dsh/storages/workspace.json`。
+- `sessions`：会话文件存放目录。launcher 会把 `data/.dsh/sessions` 做成链接（Windows 用 junction）指过去。
+- 两个字段都可留空/省略：留空就完全按便携默认（工作区不动，会话在 `data/.dsh/sessions`）。
+- 路径写绝对路径；Windows 下 JSON 里的反斜杠要写双份（`H:\\work`）。
+- 只支持 `~` 展开，不解析环境变量。
 
 ## 系统要求
 
@@ -148,7 +166,8 @@ node src/apps/cli/lib/bin.js web --port 8080
 
 | 版本 | 日期（约） | 说明 |
 |------|-----------|------|
-| v0.3.7 | 2026-10-11 | 当前版本；同步官方 dsh-v0.2.1-alpha.2，约 109MB |
+| v0.3.8 | 2026-12-28 | 当前版本；新增 `data/paths.json`（自定义工作区/会话目录） |
+| v0.3.7 | 2026-10-11 | 同步官方 dsh-v0.2.1-alpha.2，约 109MB |
 | v0.3.6 | 2026-09-15 | 约 74MB |
 | v0.3.0 – v0.3.5 | 2026-09 | 交互菜单、QQ 机器人接入与稳定性迭代 |
 | v0.2.1 | 2026-09-08 | 起预装 QQ 机器人插件（配置层） |
