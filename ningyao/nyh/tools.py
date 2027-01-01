@@ -78,6 +78,19 @@ SCHEMAS = [
         "description": "读一个技能的 SKILL.md 全文。技能名见系统提示的技能索引。",
         "parameters": {"type": "object", "properties": {"name": {"type": "string"}},
                        "required": ["name"]}}},
+    {"type": "function", "function": {
+        "name": "delegate",
+        "description": "派一个子代理独立完成一个子任务（它有自己的会话和工具，不共享当前上下文）；适合查资料、跑命令、写文件这类能独立说完的活。",
+        "parameters": {"type": "object", "properties": {
+            "task": {"type": "string", "description": "需要子代理独立完成的任务"},
+            "model": {"type": "string", "description": "可选模型别名，如 fast/smart"}},
+            "required": ["task"]}}},
+    {"type": "function", "function": {
+        "name": "self_edit",
+        "description": "改 nyh 自己的代码（nyh/ 或 tests/ 下的 .py）：old 必须唯一命中，改完自动跑测试，失败自动回滚。",
+        "parameters": {"type": "object", "properties": {
+            "rel_path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
+            "required": ["rel_path", "old", "new"]}}},
 ]
 
 
@@ -232,6 +245,16 @@ def t_fact(key, value, cfg=None):
     return memory.fact_add(key, value, source="agent")
 
 
+def t_delegate(task, model="", cfg=None):
+    from . import subagent
+    return subagent.t_delegate(task, model=model, cfg=cfg)
+
+
+def t_self_edit(rel_path, old, new, cfg=None):
+    from . import selfmod
+    return selfmod.t_self_edit(rel_path, old, new, cfg=cfg)
+
+
 def t_skill_view(name, cfg=None):
     name = str(name).replace("\\", "/").strip("/")
     hits = list(config.SKILL_DIR.rglob("SKILL.md"))
@@ -255,6 +278,8 @@ DISPATCH = {
     "recall": t_recall,
     "remember": t_remember,
     "fact": t_fact,
+    "delegate": t_delegate,
+    "self_edit": t_self_edit,
     "skill_view": t_skill_view,
 }
 
