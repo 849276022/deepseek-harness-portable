@@ -204,6 +204,7 @@ start.bat                    :: 菜单 [3] 也是这个
 
 ## 版本
 
+- v0.12.0：输入框左侧加 ➕ 上传文件/图片（附件 chip 可删；POST /api/upload 存 data/uploads/；发送时把附件路径附在消息里，宁姚用 read_file/run_cmd 读）。
 - v0.11.0：子代理 + 自修改（GPT-6.3 写的 `nyh/subagent.py`、`nyh/selfmod.py`）：`delegate` 工具派子代理独立干活（独立会话，`models` 别名可指定模型路由）；`self_edit` 工具改 nyh 自己的代码（只许 nyh/、tests/ 下 .py，old 必须唯一命中，先备份到 data/backups/selfmod/，改完跑 unittest，失败自动回滚）。
 - v0.10.0：语义改写 + 重排（GPT-6.3 写的 `nyh/rerank.py`）：每轮先把问句改写成 2~3 条检索 query → 合并 BM25 候选（≤8）→ LLM 挑最相关 top2 → 注入；任何一步失败静默回退原 recall_for；开关 `agent.rerank`（默认 true）。
 - v0.9.0：脑子升级——**自动回忆（神经注入简化版）**：每轮用户消息先查事实层（data/facts.jsonl，key→value）+ BM25 段，命中 top2 当「已知背景」塞进 system（800 字预算，寒暄不注入）；新工具 `fact` 记结构化事实；Web 里显示「recall(自动)」一行。

@@ -4,8 +4,11 @@
 侧栏：会话列表 / 新对话 / 设置（模型 · QQ 机器人 · 通用）；主区：对话、工具调用痕迹。
 不做多用户，不做鉴权——它就是你自己机器上的一个窗口。
 """
+import base64
 import json
+import re
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -157,6 +160,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{
 .empty-title{color:#cbd4cd;font-size:15px;font-weight:550}
 .empty-hint{margin-top:5px;color:var(--subtle);font-size:12px}
 #composer-wrap{flex:none;padding:13px 26px 19px}
+#attach{flex:none;width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--surface-raised);color:var(--muted);cursor:pointer;display:grid;place-items:center}
+#attach svg{width:16px;height:16px}
+#attach:hover{border-color:#56715d;color:var(--accent)}
+#atts{display:flex;flex-wrap:wrap;gap:6px;max-width:760px;margin:0 auto 8px;padding:0 3px}
+#atts:empty{display:none}
+.att{display:inline-flex;align-items:center;gap:6px;background:var(--surface-raised);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12px;color:var(--muted)}
+.att button{background:none;border:0;color:var(--subtle);cursor:pointer;font-size:14px;line-height:1;padding:0}
+.att button:hover{color:var(--danger)}
 #composer{
   max-width:760px;margin:0 auto;padding:9px 10px 9px 14px;
   display:flex;align-items:flex-end;gap:10px;
@@ -295,7 +306,10 @@ dialog::backdrop{background:rgba(4,7,5,.72);backdrop-filter:blur(3px)}
   <div id="top"><span class="status-dot" aria-hidden="true"></span><span id="meta">正在连接…</span></div>
   <div id="log"></div>
   <div id="composer-wrap">
+    <div id="atts"></div>
     <div id="composer">
+      <button id="attach" type="button" aria-label="添加附件" title="上传文件或图片"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+      <input id="file" type="file" multiple hidden>
       <textarea id="q" rows="1" aria-label="消息内容" placeholder="给宁姚发送消息…"></textarea>
       <button id="send" type="button" aria-label="发送消息">
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11M10 4.5l5.5 5.5-5.5 5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -400,9 +414,9 @@ $('newbtn').onclick=newChat;
 async function ask(){
   const text=q.value.trim();if(!text||busy)return;
   busy=true;send.disabled=true;q.disabled=true;q.value='';q.style.height='38px';
-  add('user',text);const thinking=add('bot','正在思考…');
+  add('user',text+(atts.length?'\n[附件] '+atts.map(a=>a.name).join('、'):''));atts=[];renderAtts();const thinking=add('bot','正在思考…');
   try{
-    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,session:sid})});
+    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,session:sid,attachments:atts.map(a=>a.path)})});
     const d=await r.json();if(!r.ok)throw new Error(d.error||'请求失败');
     thinking.remove();
     (d.events||[]).forEach(e=>{if(e.kind==='tool_call')tool(e.name,e.args)});
@@ -411,6 +425,11 @@ async function ask(){
   }catch(e){thinking.remove();add('bot','出错：'+(e.message||e))}
   finally{busy=false;send.disabled=false;q.disabled=false;q.focus()}
 }
+let atts=[];
+const attsEl=$('atts'),fileEl=$('file'),attachEl=$('attach');
+function renderAtts(){attsEl.innerHTML='';atts.forEach((a,i)=>{const d=document.createElement('span');d.className='att';d.textContent=a.name;const b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','移除附件');b.onclick=()=>{atts.splice(i,1);renderAtts()};d.appendChild(b);attsEl.appendChild(d)})}
+attachEl.onclick=()=>fileEl.click();
+fileEl.onchange=async()=>{for(const f of fileEl.files){try{const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=rej;r.readAsDataURL(f)});const r=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name,data:b64})});const d=await r.json();if(d.ok)atts.push(d);else alert('上传失败：'+(d.error||''))}catch(e){alert('上传失败：'+e)}}fileEl.value='';renderAtts()};
 send.onclick=ask;
 q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask()}});
 q.addEventListener('input',()=>{q.style.height='auto';q.style.height=Math.min(q.scrollHeight,180)+'px'});
@@ -544,6 +563,20 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "bad json"})
             return
 
+        if path == "/api/upload":
+            try:
+                name = str(body.get("name") or "file").replace("\\", "/").split("/")[-1]
+                raw = base64.b64decode(body.get("data") or "")
+                up = config.HOME / "uploads"
+                up.mkdir(parents=True, exist_ok=True)
+                safe = re.sub(r"[^\w.\-\u4e00-\u9fff]+", "_", name)[:80] or "file"
+                dest = up / f"{time.strftime('%Y%m%d-%H%M%S')}_{safe}"
+                dest.write_bytes(raw)
+                self._json(200, {"ok": True, "path": str(dest), "name": name, "size": len(raw)})
+            except Exception as e:
+                self._json(200, {"ok": False, "error": str(e)})
+            return
+
         if path == "/api/config":
             try:
                 cfg = config.load(reload=True)
@@ -596,7 +629,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             a = get_agent(body.get("session"))
             a.on_event = on_event
-            reply = a.run(body.get("message") or "")
+            message = body.get("message") or ""
+            atts_in = [p for p in (body.get("attachments") or []) if p]
+            if atts_in:
+                message = message + "\n\n[用户上传的附件]\n" + "\n".join(f"- {p}" for p in atts_in)
+            reply = a.run(message)
             self._json(200, {"reply": reply, "events": events, "session": a.session.sid})
         except Exception as e:  # noqa: BLE001
             self._json(500, {"reply": f"出错：{type(e).__name__}: {e}", "events": events})
