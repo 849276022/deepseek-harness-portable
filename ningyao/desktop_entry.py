@@ -29,7 +29,7 @@ def _report(exc):
 if __name__ == "__main__":
     multiprocessing.freeze_support()
     try:
-        from nyh.desktop import main
+        from nyh.appwin import main
         sys.exit(main())
     except Exception as e:  # noqa: BLE001
         _report(e)
