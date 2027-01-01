@@ -30,24 +30,36 @@ cls
 echo.
 echo   NingYao Harness
 echo   ----------------
-echo   [1] Chat (CLI)
-echo   [2] Web UI  http://127.0.0.1:8899
-echo   [3] QQ Bot
-echo   [4] Scheduler  (cron jobs)
-echo   [5] Merge memory now
-echo   [6] Status
-echo   [7] Self test
+echo   [1] Desktop (GUI window)
+echo   [2] Chat (CLI)
+echo   [3] Web UI  http://127.0.0.1:8899
+echo   [4] QQ Bot
+echo   [5] Scheduler  (cron jobs)
+echo   [6] Merge memory now
+echo   [7] Status
+echo   [8] Self test
 echo   [0] Exit
 echo.
 set /p "SEL=Choose: "
-if "%SEL%"=="1" goto chat
-if "%SEL%"=="2" goto web
-if "%SEL%"=="3" goto qq
-if "%SEL%"=="4" goto sched
-if "%SEL%"=="5" goto merge
-if "%SEL%"=="6" goto status
-if "%SEL%"=="7" goto selftest
+if "%SEL%"=="1" goto desktop
+if "%SEL%"=="2" goto chat
+if "%SEL%"=="3" goto web
+if "%SEL%"=="4" goto qq
+if "%SEL%"=="5" goto sched
+if "%SEL%"=="6" goto merge
+if "%SEL%"=="7" goto status
+if "%SEL%"=="8" goto selftest
 if "%SEL%"=="0" goto end
+goto menu
+
+:desktop
+if exist "%PY%" (
+  set "PYW=%PY:python.exe=pythonw.exe%"
+  if not exist "%PYW%" set "PYW=%PY%"
+  start "" "%PYW%" "%~dp0main.py" --desktop
+) else (
+  start "" %PY% "%~dp0main.py" --desktop
+)
 goto menu
 
 :chat

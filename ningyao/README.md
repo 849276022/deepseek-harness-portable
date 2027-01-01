@@ -58,6 +58,8 @@ python main.py             :: CLI
 python main.py --web       :: Web UI（http://127.0.0.1:8899）
 ```
 
+双击 `start.bat` 是菜单：`[1]` 就是桌面版窗口（用 pythonw 启动，不弹黑框）。
+
 ### 备选：脚本版安装器（不用 exe）
 
 把 `install.cmd` 和 `install.ps1` 下到同一个文件夹，双击 `install.cmd`——它会现取 GitHub
