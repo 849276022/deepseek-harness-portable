@@ -62,11 +62,15 @@ class Desktop:
         bar.pack(fill="x")
         tk.Label(bar, text="宁姚", bg=BAR, fg=FG,
                  font=("Microsoft YaHei UI", 13, "bold")).pack(side="left", padx=(16, 10), pady=9)
-        tk.Label(bar, text=self._sub_text(), bg=BAR, fg=DIM,
-                 font=("Microsoft YaHei UI", 9)).pack(side="left")
+        self.sub_lbl = tk.Label(bar, text=self._sub_text(), bg=BAR, fg=DIM,
+                                font=("Microsoft YaHei UI", 9))
+        self.sub_lbl.pack(side="left")
         tk.Button(bar, text="新对话", command=self.new_chat, bg=BAR, fg=FG, bd=0,
                   relief="flat", activebackground="#202632", activeforeground=FG,
                   font=("Microsoft YaHei UI", 9)).pack(side="right", padx=12)
+        tk.Button(bar, text="模型", command=self.open_settings, bg=BAR, fg=BLUE, bd=0,
+                  relief="flat", activebackground="#202632", activeforeground=BLUE,
+                  font=("Microsoft YaHei UI", 9)).pack(side="right")
 
         self.chat = scrolledtext.ScrolledText(
             self.root, bg=BG, fg=FG, bd=0, relief="flat", wrap="word",
@@ -99,6 +103,130 @@ class Desktop:
     def _sub_text(self):
         model = (config.load().get("provider") or {}).get("model", "?")
         return f"v{__version__} · {model}"
+
+    def _refresh_sub(self):
+        try:
+            self.sub_lbl.config(text=self._sub_text())
+        except Exception:
+            pass
+
+    # ---------------------------------------------------------------- 模型设置
+    def open_settings(self):
+        cfg = config.load(reload=True)
+        prov = dict(cfg.get("provider") or {})
+        win = tk.Toplevel(self.root)
+        win.title("模型设置")
+        win.configure(bg=BG)
+        win.geometry("700x600")
+        win.transient(self.root)
+
+        tk.Label(win, text="主通道", bg=BG, fg=FG, font=FONT_B).pack(anchor="w", padx=16, pady=(14, 2))
+
+        def field(parent, label, value, secret=False, width=0):
+            row = tk.Frame(parent, bg=BG)
+            row.pack(fill="x", padx=16, pady=2)
+            tk.Label(row, text=label, width=9, anchor="w", bg=BG, fg=DIM, font=FONT).pack(side="left")
+            e = tk.Entry(row, bg=INPUT_BG, fg=FG, insertbackground=FG, bd=0, relief="flat",
+                         font=FONT, show=("*" if secret else ""), width=width or 40)
+            e.insert(0, str(value or ""))
+            e.pack(side="left", fill="x", expand=True, ipady=4)
+            return e
+
+        main = {
+            "name": field(win, "名称", prov.get("name", "")),
+            "base_url": field(win, "Base URL", prov.get("base_url", "")),
+            "model": field(win, "模型", prov.get("model", "")),
+            "api_key": field(win, "API Key", prov.get("api_key", ""), secret=True),
+        }
+
+        tk.Label(win, text="备用通道（主通道失败时按顺序试）", bg=BG, fg=FG,
+                 font=FONT_B).pack(anchor="w", padx=16, pady=(14, 2))
+        fb_box = tk.Frame(win, bg=BG)
+        fb_box.pack(fill="x", padx=16)
+        rows = []
+
+        def add_row(d=None):
+            d = d or {}
+            row = tk.Frame(fb_box, bg=BG)
+            row.pack(fill="x", pady=2)
+            cells = {}
+            for key, w in (("name", 10), ("base_url", 28), ("model", 16), ("api_key", 20)):
+                e = tk.Entry(row, bg=INPUT_BG, fg=FG, insertbackground=FG, bd=0, relief="flat",
+                             font=("Microsoft YaHei UI", 9), width=w,
+                             show=("*" if key == "api_key" else ""))
+                e.insert(0, str(d.get(key, "") or ""))
+                e.pack(side="left", padx=(0, 4), ipady=3)
+                cells[key] = e
+
+            def drop(cells=cells, row=row):
+                rows.remove(cells)
+                row.destroy()
+
+            tk.Button(row, text="×", command=drop, bg=BG, fg=RED, bd=0, relief="flat",
+                      font=("Microsoft YaHei UI", 9)).pack(side="left")
+            rows.append(cells)
+
+        for f in (cfg.get("fallbacks") or []):
+            if isinstance(f, dict):
+                add_row(f)
+
+        tk.Button(win, text="＋ 添加备用通道", command=add_row, bg=BAR, fg=FG, bd=0,
+                  relief="flat", font=("Microsoft YaHei UI", 9)).pack(anchor="w", padx=16, pady=6)
+
+        status = tk.Label(win, text="", bg=BG, fg=DIM, font=FONT, anchor="w", wraplength=640,
+                          justify="left")
+        status.pack(anchor="w", padx=16, pady=(6, 0))
+
+        def collect():
+            cfg2 = config.load(reload=True)
+            cfg2["provider"] = {k: e.get().strip() for k, e in main.items()}
+            fbs = []
+            for cells in rows:
+                d = {k: e.get().strip() for k, e in cells.items()}
+                if d.get("base_url") and d.get("model"):
+                    fbs.append(d)
+            cfg2["fallbacks"] = fbs
+            return cfg2
+
+        def apply_save():
+            config.save(collect())
+            self.agent = None
+            self._refresh_sub()
+
+        def save():
+            apply_save()
+            status.config(text="已保存，下一句就用新通道。", fg=BLUE)
+
+        def test():
+            apply_save()
+            status.config(text="正在 ping…", fg=DIM)
+
+            def work():
+                try:
+                    ps = agent_mod.providers(collect())
+                    if not ps:
+                        raise RuntimeError("没有可用通道（base_url / api_key / model 要填全）")
+                    p = ps[0]
+                    r = p.chat([{"role": "user", "content": "ping"}], None, timeout=40)
+                    msg = (((r.get("choices") or [{}])[0].get("message") or {})
+                           .get("content") or "").strip().replace("\n", " ")
+                    win.after(0, lambda: status.config(
+                        text=f"✓ {p.name} / {p.model} 通了：{msg[:50]}", fg=BLUE))
+                except Exception as e:  # noqa: BLE001
+                    err = f"{type(e).__name__}: {str(e)[:150]}"
+                    win.after(0, lambda: status.config(text=f"✗ 失败：{err}", fg=RED))
+
+            threading.Thread(target=work, daemon=True).start()
+
+        bar = tk.Frame(win, bg=BG)
+        bar.pack(fill="x", padx=16, pady=12)
+        tk.Button(bar, text="保存并测试", command=test, bg="#2563eb", fg="white", bd=0,
+                  relief="flat", font=FONT_B, activebackground="#1d4ed8",
+                  activeforeground="white", padx=14, pady=6).pack(side="left")
+        tk.Button(bar, text="保存", command=save, bg=BAR, fg=FG, bd=0, relief="flat",
+                  font=FONT, padx=14, pady=6).pack(side="left", padx=8)
+        tk.Button(bar, text="关闭", command=win.destroy, bg=BAR, fg=DIM, bd=0, relief="flat",
+                  font=FONT, padx=14, pady=6).pack(side="right")
 
     # ---------------------------------------------------------------- 内容
     def _append(self, who, text, who_tag, body_tag):
