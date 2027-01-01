@@ -43,6 +43,7 @@ DEFAULT_CONFIG = {
         "temperature": 0.3,
         "timeout": 180,
         "compress_keep_turns": 6,
+        "rerank": True,
     },
     "tools": {
         "allow_cmd": True,

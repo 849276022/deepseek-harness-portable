@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, memory, persona, tools
+from . import config, memory, persona, rerank, tools
 
 
 class Provider:
@@ -174,10 +174,21 @@ class Agent:
         self.session.append({"role": "user", "content": user_text})
         # 自动回忆（神经注入的简化版）：每轮先查事实层 + BM25 段，命中的当「已知背景」塞进 system
         sys_text = self.system
+        ctx, hits = "", []
         try:
             ctx, hits = memory.recall_for(user_text)
         except Exception:
-            ctx, hits = "", []
+            pass
+        # 语义改写 + 重排（v0.10）：LLM 改写问句再检索、挑最相关的；失败就保留上面的 BM25+事实结果
+        if (self.cfg.get("agent") or {}).get("rerank", True):
+            try:
+                chain = self._provider_chain()
+                if chain:
+                    r = rerank.enhance(chain[0], user_text)
+                    if r:
+                        ctx, hits = r
+            except Exception:
+                pass
         if ctx:
             sys_text = sys_text + "\n\n" + ctx
             self.on_event("recall", {"hits": hits})
