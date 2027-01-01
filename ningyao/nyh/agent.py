@@ -15,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, persona, tools
+from . import config, memory, persona, tools
 
 
 class Provider:
@@ -172,11 +172,20 @@ class Agent:
     def run(self, user_text):
         self._compress()
         self.session.append({"role": "user", "content": user_text})
+        # 自动回忆（神经注入的简化版）：每轮先查事实层 + BM25 段，命中的当「已知背景」塞进 system
+        sys_text = self.system
+        try:
+            ctx, hits = memory.recall_for(user_text)
+        except Exception:
+            ctx, hits = "", []
+        if ctx:
+            sys_text = sys_text + "\n\n" + ctx
+            self.on_event("recall", {"hits": hits})
         rounds = 0
         max_rounds = int((self.cfg.get("agent") or {}).get("max_rounds", 14))
         while rounds < max_rounds:
             rounds += 1
-            messages = [{"role": "system", "content": self.system}] + self.session.messages
+            messages = [{"role": "system", "content": sys_text}] + self.session.messages
             try:
                 resp = self._chat(messages)
             except Exception as e:

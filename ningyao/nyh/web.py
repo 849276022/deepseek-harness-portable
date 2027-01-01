@@ -587,6 +587,11 @@ class Handler(BaseHTTPRequestHandler):
                 events.append({"kind": kind, "name": data.get("name"),
                                "args": ", ".join(f"{k}={str(v)[:40]}"
                                                  for k, v in (data.get("args") or {}).items())})
+            elif kind == "recall":
+                hits = data.get("hits") or []
+                events.append({"kind": "tool_call", "name": "recall(自动)",
+                               "args": ", ".join(str(h.get("title") or h.get("path") or h.get("kind"))
+                                                 for h in hits)[:120]})
 
         try:
             a = get_agent(body.get("session"))

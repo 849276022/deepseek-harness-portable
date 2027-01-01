@@ -232,3 +232,90 @@ def remember(text, topic="", source="cli"):
             f.write(f"# {now:%Y-%m-%d} 收件箱\n\n")
         f.write(line + "\n")
     return str(p)
+
+
+# ---------------------------------------------------------------- 事实层
+# 结构化 key→value 事实（data/facts.jsonl）。比段落检索更准：命中了就直接给，不靠猜。
+FACTS_NAME = "facts.jsonl"
+CHITCHAT = {"你好", "您好", "嗨", "哈喽", "在吗", "在不在", "hi", "hello", "hey", "早",
+            "早上好", "中午好", "下午好", "晚上好", "晚安", "谢谢", "好的", "好", "嗯",
+            "ok", "收到", "在么", "在嘛"}
+
+
+def facts_path():
+    return config.HOME / FACTS_NAME
+
+
+def facts_load():
+    p = facts_path()
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except Exception:
+            continue
+    return out
+
+
+def fact_add(key, value, source="cli"):
+    """同 key 覆盖旧值（新值进、旧值删），写回文件。"""
+    key = (key or "").strip()
+    value = (value or "").strip()
+    if not key or not value:
+        return "空 key 或空 value，没记"
+    rows = [f for f in facts_load() if f.get("k") != key]
+    rows.append({"k": key, "v": value,
+                 "ts": datetime.datetime.now().isoformat(timespec="seconds"), "src": source})
+    p = facts_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
+    return f"记住事实：{key} = {value}"
+
+
+def facts_lookup(query, top_k=2):
+    qs = set(tokenize(query or ""))
+    if not qs:
+        return []
+    scored = []
+    for f in facts_load():
+        ks = set(tokenize(str(f.get("k") or "") + " " + str(f.get("v") or "")))
+        inter = qs & ks
+        if inter:
+            scored.append((len(inter), f))
+    scored.sort(key=lambda x: -x[0])
+    return [(f.get("k"), f.get("v")) for _, f in scored[:top_k]]
+
+
+# ---------------------------------------------------------------- 自动回忆（神经注入）
+def recall_for(query, top_k=2, budget=800, min_rel=0.45):
+    """每轮自动回忆：事实层 + BM25 段。返回 (注入文本, 命中列表)。
+
+    寒暄/太短的不注入，宁可不给也别乱联想。
+    """
+    q = (query or "").strip()
+    if len(q) < 3 or q.lower() in CHITCHAT:
+        return "", []
+    parts, hits = [], []
+    fs = facts_lookup(q, top_k=2)
+    if fs:
+        line = "；".join(f"{k}：{v}" for k, v in fs)
+        parts.append("· 事实：" + line[:300])
+        hits += [{"kind": "fact", "title": k} for k, _ in fs]
+    used = sum(len(p) for p in parts)
+    for r in search(q, top_k=top_k, min_score=min_rel):
+        if used > budget:
+            break
+        txt = r["text"].replace("\n", " ")[:260]
+        parts.append(f"· {r.get('title') or r['path']}（{r['path']}）：{txt}")
+        hits.append({"kind": "seg", "path": r["path"], "title": r.get("title", ""),
+                     "rel": r.get("rel")})
+        used += len(txt)
+    if not parts:
+        return "", []
+    head = "【自动回忆 · 已知背景，不是结论；与当天事实冲突以当天为准】\n"
+    return head + "\n".join(parts), hits

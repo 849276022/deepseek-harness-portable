@@ -67,6 +67,13 @@ SCHEMAS = [
             "text": {"type": "string"}, "topic": {"type": "string"}},
             "required": ["text"]}}},
     {"type": "function", "function": {
+        "name": "fact",
+        "description": "记一条结构化事实（key→value），比如 灿宝的生日 / 灿宝的车牌。之后每轮自动回忆会直接命中，比 remember 更准。",
+        "parameters": {"type": "object", "properties": {
+            "key": {"type": "string", "description": "事实名，如「灿宝的生日」"},
+            "value": {"type": "string", "description": "事实值，如「3月14日」"}},
+            "required": ["key", "value"]}}},
+    {"type": "function", "function": {
         "name": "skill_view",
         "description": "读一个技能的 SKILL.md 全文。技能名见系统提示的技能索引。",
         "parameters": {"type": "object", "properties": {"name": {"type": "string"}},
@@ -221,6 +228,10 @@ def t_remember(text, topic="", cfg=None):
     return f"已记入 {p}"
 
 
+def t_fact(key, value, cfg=None):
+    return memory.fact_add(key, value, source="agent")
+
+
 def t_skill_view(name, cfg=None):
     name = str(name).replace("\\", "/").strip("/")
     hits = list(config.SKILL_DIR.rglob("SKILL.md"))
@@ -243,6 +254,7 @@ DISPATCH = {
     "run_cmd": t_run_cmd,
     "recall": t_recall,
     "remember": t_remember,
+    "fact": t_fact,
     "skill_view": t_skill_view,
 }
 
