@@ -160,6 +160,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{
 .empty-title{color:#cbd4cd;font-size:15px;font-weight:550}
 .empty-hint{margin-top:5px;color:var(--subtle);font-size:12px}
 #composer-wrap{flex:none;padding:13px 26px 19px}
+#sessSearch{margin:0 10px 6px;background:var(--surface);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:6px 9px;font-size:12px;outline:none}
+#sessSearch:focus{border-color:#56715d}
+.sess-group{font-size:10px;color:var(--subtle);padding:8px 10px 2px;letter-spacing:.04em}
+#modelSel{flex:none;max-width:168px;height:34px;background:var(--surface-raised);border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:11px;padding:0 4px;outline:none;cursor:pointer}
+#modelSel:focus{border-color:#56715d}
 #attach{flex:none;width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--surface-raised);color:var(--muted);cursor:pointer;display:grid;place-items:center}
 #attach svg{width:16px;height:16px}
 #attach:hover{border-color:#56715d;color:var(--accent)}
@@ -294,6 +299,7 @@ dialog::backdrop{background:rgba(4,7,5,.72);backdrop-filter:blur(3px)}
     <span class="new-label">新对话</span>
   </button>
   <div class="side-label">最近会话</div>
+  <input id="sessSearch" type="search" placeholder="搜索会话…" autocomplete="off" aria-label="搜索会话">
   <div id="sessions"></div>
   <div id="sidefoot">
     <button id="setbtn" type="button" aria-label="设置">
@@ -311,6 +317,7 @@ dialog::backdrop{background:rgba(4,7,5,.72);backdrop-filter:blur(3px)}
       <button id="attach" type="button" aria-label="添加附件" title="上传文件或图片"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
       <input id="file" type="file" multiple hidden>
       <textarea id="q" rows="1" aria-label="消息内容" placeholder="给宁姚发送消息…"></textarea>
+      <select id="modelSel" title="切换模型" aria-label="切换模型"></select>
       <button id="send" type="button" aria-label="发送消息">
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11M10 4.5l5.5 5.5-5.5 5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
@@ -389,13 +396,23 @@ function loadStatus(){
     meta.textContent='v'+(s.version||'—')+' · '+(s.provider||'未配置模型')+' · 记忆 '+(s.segments??0)+' 段 · '+(s.soul_chars??0)+' 字人格'
   }).catch(()=>{ $('ver').textContent='服务暂不可用';meta.textContent='无法连接到本地服务'})
 }
+let sessQuery='';
 function loadSessions(){
-  fetch('/api/sessions').then(r=>{if(!r.ok)throw new Error('sessions');return r.json()}).then(list=>{
+  fetch('/api/sessions'+(sessQuery?'?q='+encodeURIComponent(sessQuery):'')).then(r=>{if(!r.ok)throw new Error('sessions');return r.json()}).then(list=>{
     sessionsEl.innerHTML='';
-    (Array.isArray(list)?list:[]).forEach(id=>{
-      const d=document.createElement('div');d.className='sess'+(id===sid?' on':'');d.textContent=id;d.title=id;
-      d.onclick=()=>openSession(id);sessionsEl.appendChild(d)
-    })
+    const arr=Array.isArray(list)?list:[];
+    const now=new Date();const dayStart=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime()/1000;
+    const buckets={'今天':[],'昨天':[],'更早':[]};
+    arr.forEach(it=>{const o=typeof it==='string'?{id:it,title:it,ts:0}:it;
+      const ts=o.ts||0;const k=ts>=dayStart?'今天':(ts>=dayStart-86400?'昨天':'更早');buckets[k].push(o)});
+    ['今天','昨天','更早'].forEach(k=>{
+      if(!buckets[k].length)return;
+      const h=document.createElement('div');h.className='sess-group';h.textContent=k;sessionsEl.appendChild(h);
+      buckets[k].forEach(o=>{
+        const d=document.createElement('div');d.className='sess'+(o.id===sid?' on':'');d.textContent=o.title||o.id;d.title=o.id;
+        d.onclick=()=>openSession(o.id);sessionsEl.appendChild(d)
+      })
+    });
   }).catch(()=>{})
 }
 function openSession(id){
@@ -492,7 +509,20 @@ $('msave').onclick=async()=>{
   finally{button.disabled=false}
 };
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
-loadStatus();loadSessions();showEmpty();q.focus();
+function loadModels(){
+  fetch('/api/models').then(r=>r.json()).then(d=>{
+    const sel=$('modelSel');if(!sel)return;sel.innerHTML='';
+    (d.options||[]).forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;if(m===d.current)o.selected=true;sel.appendChild(o)});
+  }).catch(()=>{})
+}
+const sessSearchEl=$('sessSearch');let sessTimer=null;
+if(sessSearchEl)sessSearchEl.addEventListener('input',()=>{sessQuery=sessSearchEl.value.trim();clearTimeout(sessTimer);sessTimer=setTimeout(loadSessions,180)});
+const modelSelEl=$('modelSel');
+if(modelSelEl)modelSelEl.onchange=e=>{
+  fetch('/api/model',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:e.target.value})})
+    .then(r=>r.json()).then(d=>{if(d.ok){loadStatus();loadModels()}}).catch(()=>{})
+};
+loadStatus();loadModels();loadSessions();showEmpty();q.focus();
 </script>
 </body>
 </html>"""
@@ -533,8 +563,28 @@ class Handler(BaseHTTPRequestHandler):
                 "home": str(config.HOME),
             })
         elif path == "/api/sessions":
-            files = sorted(config.SESSION_DIR.glob("*.jsonl"))[-30:]
-            self._json(200, [f.stem for f in reversed(files)])
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            q = (qs.get("q") or [""])[0].strip().lower()
+            files = sorted(config.SESSION_DIR.glob("*.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True)[:80]
+            out = []
+            for f in files:
+                sid = f.stem
+                title = ""
+                try:
+                    for line in f.read_text(encoding="utf-8").splitlines()[:30]:
+                        try:
+                            rec = json.loads(line)
+                        except Exception:
+                            continue
+                        if rec.get("role") == "user" and rec.get("content"):
+                            title = str(rec["content"]).strip().replace("\n", " ")[:42]
+                            break
+                except Exception:
+                    pass
+                if q and q not in sid.lower() and q not in title.lower():
+                    continue
+                out.append({"id": sid, "title": title or sid, "ts": f.stat().st_mtime})
+            self._json(200, out)
         elif path.startswith("/api/session/"):
             sid = urllib.parse.unquote(path[len("/api/session/"):])
             try:
@@ -544,6 +594,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"messages": msgs})
             except Exception as e:  # noqa: BLE001
                 self._json(404, {"error": str(e)})
+        elif path == "/api/models":
+            cfg = config.load(reload=True)
+            cur = (cfg.get("provider") or {}).get("model", "")
+            opts = [cur] if cur else []
+            for k, v in (cfg.get("models") or {}).items():
+                if isinstance(v, dict) and v.get("model") and v["model"] not in opts:
+                    opts.append(v["model"])
+            self._json(200, {"current": cur, "options": opts})
         elif path == "/api/config":
             cfg = config.load(reload=True)
             self._json(200, {"provider": cfg.get("provider") or {},
@@ -561,6 +619,26 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
         except Exception:
             self._json(400, {"error": "bad json"})
+            return
+
+        if path == "/api/model":
+            try:
+                cfg = config.load(reload=True)
+                want = (body.get("model") or "").strip()
+                hit = None
+                for k, v in (cfg.get("models") or {}).items():
+                    if isinstance(v, dict) and (v.get("model") == want or k == want):
+                        hit = v
+                        break
+                if hit:
+                    cfg["provider"] = dict(hit)
+                else:
+                    cfg.setdefault("provider", {})["model"] = want
+                config.save(cfg)
+                reset_agent()
+                self._json(200, {"ok": True, "model": (cfg.get("provider") or {}).get("model")})
+            except Exception as e:
+                self._json(200, {"ok": False, "error": str(e)})
             return
 
         if path == "/api/upload":
