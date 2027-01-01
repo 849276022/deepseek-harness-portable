@@ -80,13 +80,15 @@ def default_dir():
     return pathlib.Path(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")) ) / "NingYaoHarness"
 
 
-def make_shortcut(target, workdir, name=APP):
+def make_shortcut(target, workdir, name=APP, icon=None):
+    ico = (str(pathlib.Path(icon)) + ",0") if icon and pathlib.Path(icon).exists() \
+        else "%SystemRoot%\\System32\\shell32.dll,21"
     ps = (
         '$ws = New-Object -ComObject WScript.Shell;'
         f'$l = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "{name}.lnk"));'
         f'$l.TargetPath = "{target}";'
         f'$l.WorkingDirectory = "{workdir}";'
-        '$l.IconLocation = "%SystemRoot%\\System32\\shell32.dll,21";'
+        f'$l.IconLocation = "{ico}";'
         '$l.Save()'
     )
     subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
@@ -184,7 +186,8 @@ def install(target_dir, base_url, model, api_key, shortcut=True, progress=print)
 
     if shortcut:
         progress("创建桌面快捷方式…")
-        make_shortcut(str(app / "NingYaoHarness.exe"), str(app))
+        make_shortcut(str(app / "NingYaoHarness.exe"), str(app),
+                      icon=str(app / "assets" / "icon.ico"))
 
     # 卸载脚本
     uninstall = (

@@ -12,7 +12,7 @@ PREFIX = "ningyao/"
 
 SKIP_DIRS = {"data", "runtime", "__pycache__", ".git", "sessions", "dist", ".idea"}
 SKIP_FILES = {".index.json"}
-EXTS = {".py", ".md", ".ps1", ".bat", ".gitignore", ".txt", ".json"}
+EXTS = {".py", ".md", ".ps1", ".bat", ".gitignore", ".txt", ".json", ".ico", ".png"}
 
 
 def token():
@@ -65,12 +65,17 @@ def main():
 
     tree = []
     for rel, p in files:
-        content = p.read_text(encoding="utf-8")
-        b = req("POST", f"/repos/{REPO}/git/blobs", {"content": content, "encoding": "utf-8"})
+        if p.suffix.lower() in {".ico", ".png"}:
+            import base64
+            content = base64.b64encode(p.read_bytes()).decode()
+            b = req("POST", f"/repos/{REPO}/git/blobs", {"content": content, "encoding": "base64"})
+        else:
+            content = p.read_text(encoding="utf-8")
+            b = req("POST", f"/repos/{REPO}/git/blobs", {"content": content, "encoding": "utf-8"})
         tree.append({"path": PREFIX + rel, "mode": "100644", "type": "blob", "sha": b["sha"]})
 
     new_tree = req("POST", f"/repos/{REPO}/git/trees", {"base_tree": base_tree, "tree": tree})
-    msg = "feat(ningyao): 宁姚自己的 harness v0.1.0（工具循环/记忆/会话/Web UI/安装引导）"
+    msg = "feat(ningyao): 宁姚 harness v0.5.0（应用图标：宁字+朱砂；快捷方式/窗口/exe 统一换装）"
     nc = req("POST", f"/repos/{REPO}/git/commits", {
         "message": msg, "tree": new_tree["sha"], "parents": [head]})
     req("PATCH", f"/repos/{REPO}/git/refs/heads/main", {"sha": nc["sha"], "force": False})

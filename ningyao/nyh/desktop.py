@@ -7,6 +7,8 @@
 调试钩子：环境变量 NYH_DESKTOP_AUTOCLOSE=秒 会让窗口自己关（只用于自动化验证）。
 """
 import os
+import pathlib
+import sys
 import threading
 import tkinter as tk
 from tkinter import scrolledtext
@@ -34,6 +36,14 @@ class Desktop:
         self.agent = None
         self.root = tk.Tk()
         self.root.title("宁姚")
+        try:
+            for cand in (pathlib.Path(sys.executable).resolve().parent / "assets" / "icon.ico",
+                         pathlib.Path(__file__).resolve().parent.parent / "assets" / "icon.ico"):
+                if cand.exists():
+                    self.root.iconbitmap(str(cand))
+                    break
+        except Exception:
+            pass
         self.root.geometry("980x700")
         self.root.minsize(760, 540)
         self.root.configure(bg=BG)

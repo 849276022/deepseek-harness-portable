@@ -202,6 +202,7 @@ start.bat                    :: 菜单 [3] 也是这个
 
 ## 版本
 
+- v0.5.0：应用图标（深墨蓝圆角底 + 白色「宁」+ 一点朱砂，`assets/icon.ico`），exe / 安装器 / 快捷方式 / 窗口标题栏统一换装；窗口标题栏也显示宁姚图标。
 - v0.4.0：桌面版（tkinter 窗口）+ Setup.exe（双击安装、内嵌源码与桌面版、断网可装）。
 - v0.3.1：一键安装器（`install.cmd` + `install.ps1`）：自动取发行版、装到 LOCALAPPDATA、升级保留数据、建快捷方式与卸载脚本。
 - v0.3.0：内置 cron 调度器（builtin/script/prompt 三类任务）+ inbox 归并（去重、打勾、索引指针、备份）。
