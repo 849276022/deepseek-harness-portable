@@ -153,6 +153,23 @@ class TestDispatch(unittest.TestCase):
         self.assertIs(a1, a2)
         self.assertTrue(a1.session.sid.startswith("qq_"))
 
+    def test_handle_emits_standard_inbound_and_outbound_events(self):
+        b = qq.QQBot({"qq": {"app_id": "x", "app_secret": "y"}}, log=lambda s: None)
+        class FakeSession:
+            sid = "qq_test"
+        class FakeAgent:
+            session = FakeSession()
+            def run(self, text):
+                return "答复：" + text
+        b._agent_for = lambda key: FakeAgent()
+        sent = []
+        b.reply = lambda typ, data, text: sent.append(text)
+        b.handle("C2C_MESSAGE_CREATE", {"content": "你好", "author": {"user_openid": "u"}})
+        self.assertEqual(b.last_body_event["kind"], "message.outbound")
+        self.assertEqual(b.last_body_event["source"], "qq")
+        self.assertEqual(b.last_body_event["session"], "qq_test")
+        self.assertEqual(sent, ["答复：你好"])
+
 
 class TestTokenError(unittest.TestCase):
     def test_bad_credentials_message(self):

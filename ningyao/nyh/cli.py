@@ -107,6 +107,9 @@ def main(argv=None):
     ap.add_argument("--merge", action="store_true", help="把 inbox 归并进 refs")
     ap.add_argument("--sched", action="store_true", help="启动定时任务调度器")
     ap.add_argument("--port", type=int, help="Web 端口，默认 8899")
+    ap.add_argument("--eval", nargs="?", const="", metavar="IDS", help="跑自评测回归集；可选逗号分隔用例 ID")
+    ap.add_argument("--movecheck", action="store_true", help="搬家演练（临时复制数据，不调模型）")
+    ap.add_argument("--doctor", action="store_true", help="只读体检：人格/记忆/会话/服务入口，不启动服务")
     a = ap.parse_args(argv)
 
     config.ensure_dirs()
@@ -122,6 +125,26 @@ def main(argv=None):
     if a.sched:
         from . import sched
         return sched.run()
+
+    if a.eval is not None:
+        from . import evalrun
+        ids = [x.strip() for x in a.eval.split(",") if x.strip()]
+        known = {c["id"] for c in evalrun.CASES}
+        unknown = sorted(set(ids) - known)
+        if unknown:
+            print("未知评测用例：" + ", ".join(unknown), file=sys.stderr)
+            return 2
+        out = evalrun.run(only=ids)
+        return 0 if out["total"] and out["passed"] == out["total"] else 1
+
+    if a.doctor:
+        from . import doctor
+        return doctor.run()
+
+    if a.movecheck:
+        from . import movecheck
+        checks = movecheck.check()
+        return 0 if checks and all(ok for _, ok, _ in checks) else 1
 
     if a.desktop:
         from . import appwin

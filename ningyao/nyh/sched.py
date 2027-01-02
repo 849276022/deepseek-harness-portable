@@ -75,6 +75,7 @@ class Scheduler:
         self.jobs_path = config.HOME / "jobs.json"
         self.state = {}
         self._load_state()
+        self._mark_orphaned_runs()
 
     def _load_state(self):
         if self.state_path.exists():
@@ -87,6 +88,40 @@ class Scheduler:
         with LOCK:
             self.state_path.write_text(json.dumps(self.state, ensure_ascii=False, indent=2),
                                        encoding="utf-8")
+
+    def _record(self, jid, **fields):
+        with LOCK:
+            row = dict(self.state.get(jid) or {})
+            row.update(fields)
+            self.state[jid] = row
+            self.state_path.write_text(json.dumps(self.state, ensure_ascii=False, indent=2),
+                                       encoding="utf-8")
+
+    def _claim(self, jid, now):
+        key = now.strftime("%Y-%m-%d %H:%M")
+        with LOCK:
+            row = self.state.get(jid) or {}
+            if row.get("last_fired") == key or row.get("last_status") == "running":
+                return False
+            row.update(last_fired=key, last_status="running", last_error="",
+                       started_at=now.isoformat(timespec="seconds"))
+            self.state[jid] = row
+            self.state_path.write_text(json.dumps(self.state, ensure_ascii=False, indent=2), encoding="utf-8")
+            return True
+
+    def _mark_orphaned_runs(self):
+        """启动时将上次进程遗留的 running 标成 interrupted；绝不自动重跑。"""
+        changed = False
+        with LOCK:
+            for jid, row in self.state.items():
+                if isinstance(row, dict) and row.get("last_status") == "running":
+                    row["last_status"] = "interrupted"
+                    row["last_error"] = "进程退出时任务仍在运行；为避免重复副作用，未自动重跑"
+                    changed = True
+            if changed:
+                self.state_path.write_text(json.dumps(self.state, ensure_ascii=False, indent=2),
+                                           encoding="utf-8")
+        return changed
 
     def jobs(self):
         if not self.jobs_path.exists():
@@ -108,6 +143,8 @@ class Scheduler:
             key = now.strftime("%Y-%m-%d %H:%M")
             if self.state.get(jid, {}).get("last_fired") == key:
                 continue
+            if self.state.get(jid, {}).get("last_status") == "running":
+                continue
             out.append(j)
         return out
 
@@ -116,6 +153,8 @@ class Scheduler:
         kind = j.get("type", "script")
         started = datetime.datetime.now()
         self.log(f"[sched] 触发 {jid}（{kind}）")
+        self._record(jid, last_fired=started.strftime("%Y-%m-%d %H:%M"),
+                     last_status="running", last_error="", started_at=started.isoformat(timespec="seconds"))
         ok, err = True, ""
         try:
             if kind == "script":
@@ -158,22 +197,21 @@ class Scheduler:
         except Exception as e:  # noqa: BLE001
             ok, err = False, f"{type(e).__name__}: {e}"
             self.log("[sched] " + traceback.format_exc(limit=2))
-        self.state[jid] = {
-            "last_fired": started.strftime("%Y-%m-%d %H:%M"),
-            "last_status": "ok" if ok else "error",
-            "last_error": err,
-            "duration_s": round((datetime.datetime.now() - started).total_seconds(), 1),
-        }
-        self._save_state()
+        self._record(jid,
+                     last_status="ok" if ok else "error",
+                     last_error=err,
+                     duration_s=round((datetime.datetime.now() - started).total_seconds(), 1),
+                     finished_at=datetime.datetime.now().isoformat(timespec="seconds"))
         self.log(f"[sched] {jid} 结束：{'ok' if ok else 'error'}" + (f"（{err}）" if err else ""))
 
     def tick(self, now=None):
         now = now or datetime.datetime.now()
         fired = []
         for j in self.due(now):
-            fired.append(j)
             jid = j.get("id") or j.get("cron", "job")
-            self.state.setdefault(jid, {})["last_fired"] = now.strftime("%Y-%m-%d %H:%M")
+            if not self._claim(jid, now):
+                continue
+            fired.append(j)
             threading.Thread(target=self.run_job, args=(j,), daemon=True).start()
         if not fired:
             return fired

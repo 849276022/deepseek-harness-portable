@@ -150,19 +150,51 @@ class Session:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     @classmethod
-    def load(cls, sid):
+    def load(cls, sid, strict=False):
+        """恢复会话；strict=True 时任何损坏/非对象记录都拒绝加载，避免静默丢上下文。"""
         p = config.SESSION_DIR / f"{sid}.jsonl"
         if not p.exists():
             raise RuntimeError(f"会话不存在：{p}")
         msgs = []
-        for line in p.read_text(encoding="utf-8").splitlines():
+        errors = []
+        for line_no, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if not line.strip():
+                continue
             try:
                 rec = json.loads(line)
-            except Exception:
+                if not isinstance(rec, dict):
+                    raise ValueError("记录不是 JSON 对象")
+            except Exception as e:
+                errors.append(f"第 {line_no} 行：{type(e).__name__}")
                 continue
             rec.pop("ts", None)
             msgs.append(rec)
+        if strict and errors:
+            raise RuntimeError(f"会话 {sid} 有 {len(errors)} 条损坏记录，拒绝不完整恢复：" + "; ".join(errors[:5]))
         return cls(sid=sid, messages=msgs, path=p)
+
+    @classmethod
+    def validate(cls, sid):
+        """检查 JSONL 每个非空记录；不修改会话文件。"""
+        p = config.SESSION_DIR / f"{sid}.jsonl"
+        if not p.exists():
+            return {"ok": False, "session": sid, "error": "会话不存在", "records": 0, "bad_lines": []}
+        records, bad = 0, []
+        try:
+            with p.open("r", encoding="utf-8", errors="replace") as f:
+                for line_no, line in enumerate(f, 1):
+                    if not line.strip():
+                        continue
+                    try:
+                        obj = json.loads(line)
+                        if not isinstance(obj, dict):
+                            raise ValueError("not object")
+                        records += 1
+                    except Exception as e:
+                        bad.append({"line": line_no, "error": type(e).__name__})
+        except OSError as e:
+            return {"ok": False, "session": sid, "error": str(e), "records": records, "bad_lines": bad}
+        return {"ok": not bad, "session": sid, "records": records, "bad_lines": bad}
 
     @classmethod
     def latest(cls):

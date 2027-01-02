@@ -128,6 +128,21 @@ class TestDueDedup(unittest.TestCase):
         ]), encoding="utf-8")
         (config.HOME / "jobs_state.json").unlink(missing_ok=True)
 
+    def test_interrupted_task_is_not_automatically_replayed(self):
+        state = {"m": {"last_fired": "2026-11-28 12:00", "last_status": "running"}}
+        (config.HOME / "jobs_state.json").write_text(json.dumps(state), encoding="utf-8")
+        s = sched.Scheduler(log=lambda x: None)
+        self.assertEqual(s.state["m"]["last_status"], "interrupted")
+        self.assertIn("未自动重跑", s.state["m"]["last_error"])
+        self.assertEqual(s.due(datetime.datetime(2026, 11, 28, 12, 0)), [])
+
+    def test_claim_is_atomic_per_minute(self):
+        s = sched.Scheduler(log=lambda x: None)
+        now = datetime.datetime(2026, 11, 28, 12, 0)
+        self.assertTrue(s._claim("m", now))
+        self.assertFalse(s._claim("m", now))
+        self.assertEqual(s.state["m"]["last_status"], "running")
+
     def test_same_minute_once(self):
         s = sched.Scheduler(log=lambda x: None)
         now = datetime.datetime(2026, 11, 28, 12, 0)

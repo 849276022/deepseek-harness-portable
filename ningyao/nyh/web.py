@@ -12,7 +12,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, agent, config, memory, persona
+from . import __version__, agent, config, memory, persona, body as body_events
 
 _lock = threading.Lock()
 _agent = None
@@ -754,11 +754,15 @@ class Handler(BaseHTTPRequestHandler):
                     pass
 
             def on_event(kind, data):
+                envelope = body_events.event(kind, "web", session=body.get("session"),
+                                      message=data.get("text") if kind in ("text", "delta") else None,
+                                      data=data)
                 if kind == "delta":
-                    sse({"kind": "delta", "text": data.get("text") or ""})
+                    sse({"kind": "delta", "text": data.get("text") or "", "event": envelope})
                     return
                 row = event_row(kind, data)
                 if row and row["kind"] == "tool_call":
+                    row["event"] = envelope
                     sse(row)
 
             try:
@@ -776,6 +780,7 @@ class Handler(BaseHTTPRequestHandler):
         def on_event(kind, data):
             row = event_row(kind, data)
             if row:
+                row["event"] = body_events.event(kind, "web", message=data.get("text"), data=data)
                 events.append(row)
 
         try:
@@ -790,7 +795,7 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(port=None, host=None):
     cfg = config.load()
     ui = cfg.get("ui") or {}
-    port = int(port or ui.get("port") or 8899)
+    port = int(ui.get("port") or 8899) if port is None else int(port)
     host = host or ui.get("host") or "127.0.0.1"
     return ThreadingHTTPServer((host, port), Handler)
 

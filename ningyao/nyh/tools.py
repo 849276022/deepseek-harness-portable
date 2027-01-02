@@ -66,6 +66,13 @@ SCHEMAS = [
             "top_k": {"type": "integer", "description": "默认 3"}},
             "required": ["query"]}}},
     {"type": "function", "function": {
+        "name": "session_search",
+        "description": "跨历史会话全文检索（按词匹配用户与助手消息，返回命中片段及会话ID）。问以前聊过什么、做过什么时使用；和 recall（记忆库）不同。",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "搜索词或短语"},
+            "limit": {"type": "integer", "description": "最多返回几条，默认 5，最多 20"}},
+            "required": ["query"]}}},
+    {"type": "function", "function": {
         "name": "remember",
         "description": "记一条新事实到 inbox（当天文件，一行一条）。不直接改 MEMORY，交给归并。",
         "parameters": {"type": "object", "properties": {
@@ -298,6 +305,63 @@ def t_run_cmd(command, timeout=120, cfg=None):
     out = (r.stdout or "") + (("\n[stderr]\n" + r.stderr) if r.stderr else "")
     out = _clip(out, _limit(cfg))
     return f"[exit {r.returncode}]\n{out}" if out.strip() else f"[exit {r.returncode}] 无输出"
+
+
+def t_session_search(query, limit=5, cfg=None):
+    """在 data/sessions/*.jsonl 中检索历史 user/assistant 消息；不依赖索引或外部包。"""
+    q = str(query or "").strip()
+    if not q:
+        return "query 不能为空。"
+    terms = []
+    for token in re.findall(r"[a-z0-9_]+|[\u4e00-\u9fff]+", q.lower()):
+        if re.fullmatch(r"[\u4e00-\u9fff]+", token) and len(token) > 1:
+            terms.extend(token[i:i + 2] for i in range(len(token) - 1))
+        else:
+            terms.append(token)
+    terms = list(dict.fromkeys(terms))
+    if not terms:
+        return "query 没有可搜索的文字。"
+    n = max(1, min(20, int(limit or 5)))
+    hits = []
+    for path in config.SESSION_DIR.glob("*.jsonl"):
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as f:
+                for line_no, line in enumerate(f, 1):
+                    try:
+                        rec = json.loads(line)
+                    except (ValueError, TypeError):
+                        continue
+                    role = rec.get("role")
+                    if role not in ("user", "assistant"):
+                        continue
+                    content = rec.get("content")
+                    if not isinstance(content, str) or not content.strip():
+                        continue
+                    text = content.lower()
+                    matched = sum(1 for term in terms if term in text)
+                    if not matched:
+                        continue
+                    phrase = q.lower() in text
+                    score = matched / len(terms) + (1.0 if phrase else 0.0)
+                    pos = min((text.find(term) for term in terms if term in text), default=0)
+                    start, end = max(0, pos - 100), min(len(content), pos + 500)
+                    excerpt = content[start:end].strip()
+                    if start:
+                        excerpt = "…" + excerpt
+                    if end < len(content):
+                        excerpt += "…"
+                    hits.append({"score": score, "phrase": phrase, "ts": str(rec.get("ts") or ""),
+                                 "sid": path.stem, "line": line_no, "role": role, "text": excerpt})
+        except OSError:
+            continue
+    hits.sort(key=lambda h: (h["score"], h["ts"], h["sid"], h["line"]), reverse=True)
+    hits = hits[:n]
+    if not hits:
+        return f"历史会话没有命中「{q}」（扫描目录：{config.SESSION_DIR}）。"
+    lines = [f"历史会话检索「{q}」：命中 {len(hits)} 条"]
+    for i, h in enumerate(hits, 1):
+        lines.append(f"[{i}] {h['ts'] or '时间未知'} · {h['sid']} · {h['role']} · 匹配度 {h['score']:.2f}\n{h['text']}")
+    return _clip("\n\n".join(lines), _limit(cfg))
 
 
 def t_recall(query, top_k=3, cfg=None):
@@ -639,6 +703,7 @@ DISPATCH = {
     "list_dir": t_list_dir,
     "run_cmd": t_run_cmd,
     "recall": t_recall,
+    "session_search": t_session_search,
     "remember": t_remember,
     "fact": t_fact,
     "delegate": t_delegate,

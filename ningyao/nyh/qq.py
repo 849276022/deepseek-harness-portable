@@ -28,7 +28,7 @@ import urllib.request
 import uuid
 
 from . import agent as agent_mod
-from . import config
+from . import config, body
 
 TOKEN_URL = "https://bots.qq.com/app/getAppAccessToken"
 API_BASE = "https://api.sgroup.qq.com"
@@ -384,11 +384,19 @@ class QQBot:
         else:
             key = d.get("group_openid") or "group"
         self.log(f"[qq] 收到 {t}：{content[:40]}")
+        inbound = body.event("message.inbound", "qq", session=key,
+                             message=content, data={"qq_type": t})
+        self.last_body_event = inbound
         try:
             a = self._agent_for(key)
             text = a.run(content)
+            self.last_body_event = body.event("message.outbound", "qq", session=a.session.sid,
+                                              message=text, data={"qq_type": t,
+                                              "trigger_event": inbound["id"]})
         except Exception as e:
             text = f"（harness 出错：{type(e).__name__}: {e}）"
+            self.last_body_event = body.event("message.error", "qq", session=key,
+                                              message=text, data={"trigger_event": inbound["id"]})
         self.reply(t, d, text)
 
 

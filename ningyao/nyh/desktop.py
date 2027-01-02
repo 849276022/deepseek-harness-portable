@@ -13,7 +13,7 @@ import threading
 import tkinter as tk
 from tkinter import scrolledtext
 
-from . import __version__, agent as agent_mod, config
+from . import __version__, agent as agent_mod, config, body
 
 BG = "#0f1115"
 BAR = "#161a22"
@@ -283,6 +283,10 @@ class Desktop:
         threading.Thread(target=self._run, args=(text,), daemon=True).start()
 
     def _on_event(self, kind, data):
+        envelope = body.event(kind, "desktop", session=self.session.sid,
+                              message=data.get("text") if kind in ("text", "delta") else None,
+                              data=data)
+        self.last_body_event = envelope
         if kind == "tool_call":
             self.root.after(0, self._tool_line, data.get("name", "?"))
         elif kind == "text":
