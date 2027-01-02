@@ -11,8 +11,8 @@
 
 | 能力 | 实现 |
 |---|---|
-| 模型通道 | OpenAI 兼容 HTTP，任意 base_url/model，可配多通道 fallback |
-| 工具循环 | 读/写/精确替换文件、列目录、跑命令、检索记忆、写记忆、读技能 |
+| 模型通道 | OpenAI 兼容 HTTP，任意 base_url/model，可配多通道 fallback；默认流式（SSE）输出 |
+| 工具循环 | 读/写/精确替换文件、列目录、跑命令、联网搜索/抓网页、检索记忆、写记忆、读技能 |
 | 人格 | 启动时读 `data/soul/SOUL.md`，唯一源，不另存 |
 | 记忆 | 内置 BM25（中文 bigram + 标题加权 + 短语加成），语料 = 记忆 + 技能 |
 | 会话 | 每条消息落 `data/sessions/*.jsonl`，支持 `--resume` 接上 |
@@ -204,6 +204,7 @@ start.bat                    :: 菜单 [3] 也是这个
 
 ## 版本
 
+- v0.14.0：**联网**（`web_search` 必应搜索 + `web_fetch` 抓网页正文，零依赖）＋**流式输出**（Provider.chat_stream 走 SSE 解析 content/tool_calls 增量；Agent 每轮发 `delta` 事件；Web /api/chat `stream:true` 走 SSE 边生成边显示，工具调用即时出；关 `agent.stream` 可回退非流式）。顺手修掉 v0.13 把 `atts` 提前清空导致附件路径没发出去的 bug。
 - v0.13.0：侧栏加**会话搜索**（/api/sessions?q= 搜 id+标题）、会话**按今天/昨天/更早分组**并显示标题（取首条用户消息）；输入框右侧加**模型下拉**（/api/models、POST /api/model，切 models 别名或改 provider.model）。
 - v0.12.0：输入框左侧加 ➕ 上传文件/图片（附件 chip 可删；POST /api/upload 存 data/uploads/；发送时把附件路径附在消息里，宁姚用 read_file/run_cmd 读）。
 - v0.11.0：子代理 + 自修改（GPT-6.3 写的 `nyh/subagent.py`、`nyh/selfmod.py`）：`delegate` 工具派子代理独立干活（独立会话，`models` 别名可指定模型路由）；`self_edit` 工具改 nyh 自己的代码（只许 nyh/、tests/ 下 .py，old 必须唯一命中，先备份到 data/backups/selfmod/，改完跑 unittest，失败自动回滚）。

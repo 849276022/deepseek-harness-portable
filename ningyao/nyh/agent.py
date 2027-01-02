@@ -47,6 +47,77 @@ class Provider:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
 
+    def chat_stream(self, messages, tool_schemas, temperature=0.3, timeout=180, on_delta=None):
+        """流式版 chat()：边收边把文本片段交给 on_delta，最后拼成和 chat() 一样的结果。
+
+        兼容 OpenAI SSE：content 增量 + tool_calls 分片（index/id/name/arguments 分多个 chunk 到）。
+        reasoning_content（思考过程）不往外交，只留在返回的 message 里。
+        """
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "stream": True,
+        }
+        if tool_schemas:
+            body["tools"] = tool_schemas
+            body["tool_choice"] = "auto"
+        url = self.base_url + "/chat/completions"
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method="POST", headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + self.api_key,
+        })
+        content, thinking = [], []
+        calls = {}
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            ctype = (r.headers.get("Content-Type") or "").lower()
+            if "event-stream" not in ctype and "json" in ctype:
+                # 有些中转站忽略 stream=true，直接回整包 JSON
+                d = json.loads(r.read().decode("utf-8"))
+                msg = ((d.get("choices") or [{}])[0].get("message") or {})
+                if msg.get("content") and on_delta:
+                    on_delta(msg["content"])
+                return d
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if payload == "[DONE]":
+                    break
+                try:
+                    d = json.loads(payload)
+                except Exception:
+                    continue
+                if d.get("error"):
+                    raise RuntimeError(str(d.get("error"))[:300])
+                ch = (d.get("choices") or [{}])[0].get("delta") or {}
+                if ch.get("reasoning_content"):
+                    thinking.append(ch["reasoning_content"])
+                piece = ch.get("content") or ""
+                if piece:
+                    content.append(piece)
+                    if on_delta:
+                        on_delta(piece)
+                for tc in ch.get("tool_calls") or []:
+                    slot = calls.setdefault(tc.get("index", 0), {
+                        "id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                    if tc.get("id"):
+                        slot["id"] = tc["id"]
+                    fn = tc.get("function") or {}
+                    if fn.get("name"):
+                        slot["function"]["name"] += fn["name"]
+                    if fn.get("arguments"):
+                        slot["function"]["arguments"] += fn["arguments"]
+        msg = {"role": "assistant", "content": "".join(content)}
+        if thinking:
+            msg["reasoning_content"] = "".join(thinking)
+        if calls:
+            msg["tool_calls"] = [calls[i] for i in sorted(calls)]
+        return {"choices": [{"message": msg,
+                             "finish_reason": "tool_calls" if calls else "stop"}]}
+
 
 def providers(cfg=None):
     cfg = cfg or config.load()
@@ -115,22 +186,36 @@ class Agent:
             self._prov = providers(self.cfg)
         return self._prov
 
-    def _chat(self, messages, use_tools=True):
+    def _chat(self, messages, use_tools=True, stream=False):
         chain = self._provider_chain()
         if not chain:
             raise RuntimeError("没有可用通道：先跑 setup 填 base_url/api_key/model")
         last = None
+        emitted = False
+
+        def _delta(piece):
+            nonlocal emitted
+            emitted = True
+            self.on_event("delta", {"text": piece})
+
         for p in chain:
             for attempt in range(2):
                 try:
-                    return p.chat(messages, tools.SCHEMAS if use_tools else None,
-                                  temperature=float((self.cfg.get("agent") or {}).get("temperature", 0.3)),
-                                  timeout=int((self.cfg.get("agent") or {}).get("timeout", 180)))
+                    temp = float((self.cfg.get("agent") or {}).get("temperature", 0.3))
+                    to = int((self.cfg.get("agent") or {}).get("timeout", 180))
+                    schemas = tools.SCHEMAS if use_tools else None
+                    if stream:
+                        return p.chat_stream(messages, schemas, temperature=temp,
+                                             timeout=to, on_delta=_delta)
+                    return p.chat(messages, schemas, temperature=temp, timeout=to)
                 except urllib.error.HTTPError as e:
                     last = f"{p.name} HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:200]}"
                     break  # 4xx/5xx 换下一个通道，不重试
                 except Exception as e:
                     last = f"{p.name}: {type(e).__name__}: {e}"
+                    if emitted:
+                        # 已经流给用户的内容收不回来，不能再换通道重发一遍
+                        raise RuntimeError(f"流式输出中断：{last}")
                     time.sleep(1.2 * (attempt + 1))
         raise RuntimeError(f"所有通道都失败：{last}")
 
@@ -194,11 +279,12 @@ class Agent:
             self.on_event("recall", {"hits": hits})
         rounds = 0
         max_rounds = int((self.cfg.get("agent") or {}).get("max_rounds", 14))
+        use_stream = bool((self.cfg.get("agent") or {}).get("stream", True))
         while rounds < max_rounds:
             rounds += 1
             messages = [{"role": "system", "content": sys_text}] + self.session.messages
             try:
-                resp = self._chat(messages)
+                resp = self._chat(messages, stream=use_stream)
             except Exception as e:
                 self.on_event("error", {"message": str(e)})
                 return f"（通道出错：{e}）"

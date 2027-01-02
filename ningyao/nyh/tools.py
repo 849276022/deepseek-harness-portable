@@ -4,11 +4,16 @@
 每个工具返回字符串（给模型看），异常也要变成可读结果，绝不让一次失败
 把整个循环炸掉。危险命令默认拦截；需要确认的动作交给 confirm 回调（CLI/Web 各实现）。
 """
+import base64
+import html
+import html.parser
 import json
 import os
 import pathlib
 import re
 import subprocess
+import urllib.parse
+import urllib.request
 
 from . import config, memory
 
@@ -85,6 +90,20 @@ SCHEMAS = [
             "task": {"type": "string", "description": "需要子代理独立完成的任务"},
             "model": {"type": "string", "description": "可选模型别名，如 fast/smart"}},
             "required": ["task"]}}},
+    {"type": "function", "function": {
+        "name": "web_search",
+        "description": "联网搜索（必应）：返回标题、链接、摘要。问现在的事、查资料、要链接时先用它；要看全文再用 web_fetch。",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string"},
+            "limit": {"type": "integer", "description": "条数，默认 5，最多 10"}},
+            "required": ["query"]}}},
+    {"type": "function", "function": {
+        "name": "web_fetch",
+        "description": "抓一个网页并提取正文文本（去掉脚本/样式/标签）。传 web_search 返回的链接或已知 URL。",
+        "parameters": {"type": "object", "properties": {
+            "url": {"type": "string"},
+            "max_chars": {"type": "integer", "description": "最多返回字符，默认 4000"}},
+            "required": ["url"]}}},
     {"type": "function", "function": {
         "name": "self_edit",
         "description": "改 nyh 自己的代码（nyh/ 或 tests/ 下的 .py）：old 必须唯一命中，改完自动跑测试，失败自动回滚。",
@@ -265,6 +284,159 @@ def t_skill_view(name, cfg=None):
     return f"没有这个技能：{name}。现有：{', '.join(names[:40])}"
 
 
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+
+
+def _http_get(url, timeout=20, max_bytes=2_000_000):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        ctype = r.headers.get("Content-Type") or ""
+        raw = r.read(max_bytes)
+    return ctype, raw
+
+
+def _decode(raw, ctype):
+    charset = ""
+    m = re.search(r"charset=([\w\-]+)", ctype or "", re.I)
+    if m:
+        charset = m.group(1)
+    if not charset:
+        m = re.search(rb'charset=["\']?([\w\-]+)', raw[:4096], re.I)
+        if m:
+            charset = m.group(1).decode("ascii", "ignore")
+    for enc in [charset, "utf-8", "gb18030"]:
+        if not enc:
+            continue
+        try:
+            return raw.decode(enc)
+        except Exception:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def _strip_tags(s):
+    s = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", s, flags=re.S | re.I)
+    s = re.sub(r"<[^>]+>", " ", s)
+    return re.sub(r"\s+", " ", html.unescape(s)).strip()
+
+
+def _bing_url(href):
+    """必应结果链接有时是 /ck/a?...&u=a1<base64> 跳转，解出真实地址。"""
+    href = html.unescape(href or "")
+    if "bing.com/ck/a" in href:
+        u = (urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("u") or [""])[0]
+        if u.startswith("a1"):
+            u = u[2:]
+            try:
+                return base64.urlsafe_b64decode(u + "=" * (-len(u) % 4)).decode("utf-8", "replace")
+            except Exception:
+                pass
+    return href
+
+
+def parse_bing(page, limit=5):
+    """从必应搜索结果页里抠出 [{title, url, snippet}]（离线可测）。"""
+    out = []
+    parts = re.split(r'<li class="b_algo[^"]*"', page or "")[1:]
+    for blk in parts:
+        m = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
+        if not m:
+            continue
+        title = _strip_tags(m.group(2))
+        url = _bing_url(m.group(1))
+        sm = re.search(r"<p[^>]*>(.*?)</p>", blk, re.S)
+        snip = _strip_tags(sm.group(1)) if sm else ""
+        if not title or not url:
+            continue
+        out.append({"title": title, "url": url, "snippet": snip})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def t_web_search(query, limit=5, cfg=None):
+    q = str(query or "").strip()
+    if not q:
+        return "query 不能为空。"
+    n = max(1, min(10, int(limit or 5)))
+    errs = []
+    for host in ("https://cn.bing.com/search?q=", "https://www.bing.com/search?q="):
+        try:
+            ctype, raw = _http_get(host + urllib.parse.quote(q), timeout=20)
+            res = parse_bing(_decode(raw, ctype), n)
+            if res:
+                lines = [f"必应搜索：{q}（{len(res)} 条）"]
+                for i, r in enumerate(res, 1):
+                    lines.append(f"[{i}] {r['title']}\n{r['url']}" +
+                                 (f"\n{r['snippet']}" if r["snippet"] else ""))
+                return _clip("\n\n".join(lines), _limit(cfg))
+            errs.append(f"{host} 没解析出结果")
+        except Exception as e:
+            errs.append(f"{host} {type(e).__name__}: {e}")
+    return "搜索失败：" + "；".join(errs)[:400]
+
+
+class _TextExtractor(html.parser.HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg"}
+    BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+             "section", "article", "pre", "blockquote", "table", "ul", "ol"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out = []
+        self.skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP:
+            if self.skip:
+                self.skip -= 1
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if not self.skip and data.strip():
+            self.out.append(data.strip())
+
+
+def html_to_text(page):
+    p = _TextExtractor()
+    try:
+        p.feed(page or "")
+        p.close()
+    except Exception:
+        return _strip_tags(page or "")
+    txt = "".join(p.out)
+    txt = re.sub(r"[ \t\r\f\v]+", " ", txt)
+    txt = re.sub(r"\n\s*\n+", "\n\n", txt)
+    return txt.strip()
+
+
+def t_web_fetch(url, max_chars=4000, cfg=None):
+    u = str(url or "").strip()
+    if not re.match(r"^https?://", u, re.I):
+        return "只支持 http/https 链接。"
+    try:
+        ctype, raw = _http_get(u, timeout=25, max_bytes=1_500_000)
+    except Exception as e:
+        return f"抓取失败：{type(e).__name__}: {e}"
+    text = _decode(raw, ctype)
+    head = text[:3000].lower()
+    if "html" in ctype.lower() or "<html" in head or "<body" in head:
+        text = html_to_text(text)
+    n = max(500, min(20000, int(max_chars or 4000)))
+    if len(text) > n:
+        text = text[:n] + f"\n…（截断，原文 {len(text)} 字符）"
+    return f"[{u}]\n{text or '（没有提取到正文）'}"
+
+
 def _limit(cfg):
     return int((cfg or config.load()).get("tools", {}).get("max_output", 6000))
 
@@ -281,6 +453,8 @@ DISPATCH = {
     "delegate": t_delegate,
     "self_edit": t_self_edit,
     "skill_view": t_skill_view,
+    "web_search": t_web_search,
+    "web_fetch": t_web_fetch,
 }
 
 

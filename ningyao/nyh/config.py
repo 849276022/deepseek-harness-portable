@@ -44,6 +44,7 @@ DEFAULT_CONFIG = {
         "timeout": 180,
         "compress_keep_turns": 6,
         "rerank": True,
+        "stream": True,
     },
     "tools": {
         "allow_cmd": True,

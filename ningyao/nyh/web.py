@@ -431,16 +431,43 @@ $('newbtn').onclick=newChat;
 async function ask(){
   const text=q.value.trim();if(!text||busy)return;
   busy=true;send.disabled=true;q.disabled=true;q.value='';q.style.height='38px';
-  add('user',text+(atts.length?'\n[附件] '+atts.map(a=>a.name).join('、'):''));atts=[];renderAtts();const thinking=add('bot','正在思考…');
+  const names=atts.map(a=>a.name),paths=atts.map(a=>a.path);
+  add('user',text+(names.length?'\n[附件] '+names.join('、'):''));atts=[];renderAtts();
+  const thinking=add('bot','正在思考…');let bubble=null;
+  function dropThinking(){if(thinking.parentNode)thinking.remove()}
+  function handle(e){
+    if(e.kind==='delta'){dropThinking();if(!bubble){bubble=add('bot','');bubble.classList.add('streaming')}bubble.textContent+=e.text||'';scrollBottom()}
+    else if(e.kind==='tool_call'){dropThinking();if(bubble){bubble.classList.remove('streaming');bubble=null}tool(e.name,e.args)}
+    else if(e.kind==='final'){
+      dropThinking();const reply=e.reply||'';
+      if(bubble){bubble.classList.remove('streaming');if(reply.trim()&&bubble.textContent.trim()!==reply.trim())bubble.textContent=reply}
+      else if(reply)add('bot',reply);
+      else add('bot','（空回复）');
+      if(e.session&&e.session!==sid){sid=e.session;loadSessions()}
+    }
+    else if(e.kind==='error'){dropThinking();add('bot','出错：'+(e.message||''))}
+  }
   try{
-    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,session:sid,attachments:atts.map(a=>a.path)})});
-    const d=await r.json();if(!r.ok)throw new Error(d.error||'请求失败');
-    thinking.remove();
-    (d.events||[]).forEach(e=>{if(e.kind==='tool_call')tool(e.name,e.args)});
-    add('bot',d.reply||'（空回复）');
-    if(d.session&&d.session!==sid){sid=d.session;loadSessions()}
-  }catch(e){thinking.remove();add('bot','出错：'+(e.message||e))}
-  finally{busy=false;send.disabled=false;q.disabled=false;q.focus()}
+    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,session:sid,attachments:paths,stream:true})});
+    if(!r.ok||!((r.headers.get('Content-Type')||'').includes('text/event-stream'))){
+      const d=await r.json().catch(()=>({error:'请求失败'}));
+      dropThinking();(d.events||[]).forEach(e=>{if(e.kind==='tool_call')tool(e.name,e.args)});
+      handle({kind:'final',reply:d.reply||('出错：'+(d.error||'请求失败')),session:d.session});
+    }else{
+      const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
+      for(;;){
+        const {done,value}=await rd.read();if(done)break;
+        buf+=dec.decode(value,{stream:true});
+        let i;while((i=buf.indexOf('\n\n'))>=0){
+          const ch=buf.slice(0,i);buf=buf.slice(i+2);
+          const ln=ch.split('\n').find(l=>l.startsWith('data:'));if(!ln)continue;
+          let e;try{e=JSON.parse(ln.slice(5).trim())}catch{continue}
+          handle(e)
+        }
+      }
+    }
+  }catch(e){dropThinking();add('bot','出错：'+(e.message||e))}
+  finally{dropThinking();busy=false;send.disabled=false;q.disabled=false;q.focus()}
 }
 let atts=[];
 const attsEl=$('atts'),fileEl=$('file'),attachEl=$('attach');
@@ -691,26 +718,69 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/api/chat":
             self._json(404, {"error": "not found"})
             return
+
+        def event_row(kind, data):
+            if kind in ("tool_call", "tool_result"):
+                return {"kind": kind, "name": data.get("name"),
+                        "args": ", ".join(f"{k}={str(v)[:40]}"
+                                          for k, v in (data.get("args") or {}).items())}
+            if kind == "recall":
+                hits = data.get("hits") or []
+                return {"kind": "tool_call", "name": "recall(自动)",
+                        "args": ", ".join(str(h.get("title") or h.get("path") or h.get("kind"))
+                                          for h in hits)[:120]}
+            return None
+
+        message = body.get("message") or ""
+        atts_in = [p for p in (body.get("attachments") or []) if p]
+        if atts_in:
+            message = message + "\n\n[用户上传的附件]\n" + "\n".join(f"- {p}" for p in atts_in)
+
+        if body.get("stream"):
+            # SSE：边生成边推给浏览器（delta），工具调用也即时推；连接关闭即结束
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+
+            def sse(obj):
+                try:
+                    self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n")
+                                     .encode("utf-8"))
+                    self.wfile.flush()
+                except Exception:
+                    pass
+
+            def on_event(kind, data):
+                if kind == "delta":
+                    sse({"kind": "delta", "text": data.get("text") or ""})
+                    return
+                row = event_row(kind, data)
+                if row and row["kind"] == "tool_call":
+                    sse(row)
+
+            try:
+                a = get_agent(body.get("session"))
+                a.on_event = on_event
+                sse({"kind": "start", "session": a.session.sid})
+                reply = a.run(message)
+                sse({"kind": "final", "reply": reply, "session": a.session.sid})
+            except Exception as e:  # noqa: BLE001
+                sse({"kind": "error", "message": f"{type(e).__name__}: {e}"})
+            return
+
         events = []
 
         def on_event(kind, data):
-            if kind in ("tool_call", "tool_result"):
-                events.append({"kind": kind, "name": data.get("name"),
-                               "args": ", ".join(f"{k}={str(v)[:40]}"
-                                                 for k, v in (data.get("args") or {}).items())})
-            elif kind == "recall":
-                hits = data.get("hits") or []
-                events.append({"kind": "tool_call", "name": "recall(自动)",
-                               "args": ", ".join(str(h.get("title") or h.get("path") or h.get("kind"))
-                                                 for h in hits)[:120]})
+            row = event_row(kind, data)
+            if row:
+                events.append(row)
 
         try:
             a = get_agent(body.get("session"))
             a.on_event = on_event
-            message = body.get("message") or ""
-            atts_in = [p for p in (body.get("attachments") or []) if p]
-            if atts_in:
-                message = message + "\n\n[用户上传的附件]\n" + "\n".join(f"- {p}" for p in atts_in)
             reply = a.run(message)
             self._json(200, {"reply": reply, "events": events, "session": a.session.sid})
         except Exception as e:  # noqa: BLE001
