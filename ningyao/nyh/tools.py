@@ -125,6 +125,17 @@ SCHEMAS = [
             "amount": {"type": "integer"}},
             "required": ["action"]}}},
     {"type": "function", "function": {
+        "name": "mcp",
+        "description": ("MCP 客户端（stdio）。action=servers 看配了哪些 MCP 服务；"
+                        "action=tools 列某服务的工具（server=服务名）；"
+                        "action=call 调工具（server, tool, arguments 传 JSON 对象）。"),
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string"},
+            "server": {"type": "string"},
+            "tool": {"type": "string"},
+            "arguments": {"type": "object", "description": "给 MCP 工具的参数对象"}},
+            "required": ["action"]}}},
+    {"type": "function", "function": {
         "name": "todo",
         "description": ("待办小账本（data/todos.json）。多步任务开工前先 add 列步骤，做完一项 done 勾一项，"
                         "收尾 clear 清已完成。action: list 看清单；add 加一条（text）；done 勾掉（id，加 undo=true 取消勾）；"
@@ -376,6 +387,41 @@ def t_computer(action="", x=None, y=None, x2=None, y2=None, text="", keys="",
     return f"不认识的 action：{a}（可用 shot/read/pos/move/click/double/right/drag/scroll/type/key/windows/focus/fg）"
 
 
+def t_mcp(action="", server="", tool="", arguments=None, cfg=None):
+    from . import mcp
+    a = str(action or "").strip().lower()
+    if a in ("", "servers", "list"):
+        sv = mcp.servers(cfg)
+        if not sv:
+            return "没有配置 MCP 服务：写 data/mcp.json 的 servers（name → {command, args, env, cwd}）。"
+        return "\n".join(f"- {k}: {v.get('command')} {' '.join(str(x) for x in (v.get('args') or []))}".strip()
+                         for k, v in sv.items())
+    if a == "tools":
+        if not server:
+            return "tools 需要 server。"
+        try:
+            ts = mcp.list_tools(server)
+        except Exception as e:
+            return f"MCP 列工具失败：{type(e).__name__}: {e}"
+        if not ts:
+            return f"{server} 没有工具。"
+        lines = [f"{server} 有 {len(ts)} 个工具："]
+        for t in ts[:40]:
+            desc = (t.get("description") or "").replace("\n", " ")[:100]
+            lines.append(f"- {t.get('name')}：{desc}")
+        return _clip("\n".join(lines), _limit(cfg))
+    if a == "call":
+        if not server or not tool:
+            return "call 需要 server 和 tool。"
+        args = arguments if isinstance(arguments, dict) else {}
+        try:
+            out = mcp.call_tool(server, tool, args)
+        except Exception as e:
+            return f"MCP 调用失败：{type(e).__name__}: {e}"
+        return _clip(out or "（MCP 工具没返回内容）", _limit(cfg))
+    return f"不认识的 action：{a}（可用 servers/tools/call）"
+
+
 def t_todo(action="", id=None, text="", undo=False, all=False, cfg=None):
     from . import todos
     a = str(action or "").strip().lower()
@@ -604,6 +650,7 @@ DISPATCH = {
     "speak": t_speak,
     "ocr": t_ocr,
     "todo": t_todo,
+    "mcp": t_mcp,
 }
 
 
