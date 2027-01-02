@@ -12,7 +12,7 @@
 | 能力 | 实现 |
 |---|---|
 | 模型通道 | OpenAI 兼容 HTTP，任意 base_url/model，可配多通道 fallback；默认流式（SSE）输出 |
-| 工具循环 | 读/写/精确替换文件、列目录、跑命令、联网搜索/抓网页、**桌面操控（截屏/鼠标/键盘/窗口/读屏/朗读/OCR）**、检索记忆、写记忆、读技能 |
+| 工具循环 | 读/写/精确替换文件、列目录、跑命令、联网搜索/抓网页、**桌面操控（截屏/鼠标/键盘/窗口/读屏/朗读/OCR）**、**待办小账本**、检索记忆、写记忆、读技能 |
 | 人格 | 启动时读 `data/soul/SOUL.md`，唯一源，不另存 |
 | 记忆 | 内置 BM25（中文 bigram + 标题加权 + 短语加成），语料 = 记忆 + 技能 |
 | 会话 | 每条消息落 `data/sessions/*.jsonl`，支持 `--resume` 接上 |
@@ -204,6 +204,7 @@ start.bat                    :: 菜单 [3] 也是这个
 
 ## 版本
 
+- v0.16.0：**待办小账本**：`todo` 工具（data/todos.json，list/add/done/remove/clear，多步任务先列步骤再勾）。
 - v0.15.0：**桌面操控（computer use）**：`computer` 工具（截屏 PNG / UIA+OCR 读屏 / 鼠标 move·click·drag·scroll / 键盘 type·key / 窗口 windows·focus·fg，纯 ctypes 零依赖）+ `speak` 系统语音朗读（SAPI，中文 Huihui）+ `ocr` 认图片文字（tesseract）。
 - v0.14.0：**联网**（`web_search` 必应搜索 + `web_fetch` 抓网页正文，零依赖）＋**流式输出**（Provider.chat_stream 走 SSE 解析 content/tool_calls 增量；Agent 每轮发 `delta` 事件；Web /api/chat `stream:true` 走 SSE 边生成边显示，工具调用即时出；关 `agent.stream` 可回退非流式）。顺手修掉 v0.13 把 `atts` 提前清空导致附件路径没发出去的 bug。
 - v0.13.0：侧栏加**会话搜索**（/api/sessions?q= 搜 id+标题）、会话**按今天/昨天/更早分组**并显示标题（取首条用户消息）；输入框右侧加**模型下拉**（/api/models、POST /api/model，切 models 别名或改 provider.model）。

@@ -75,7 +75,7 @@ def main():
         tree.append({"path": PREFIX + rel, "mode": "100644", "type": "blob", "sha": b["sha"]})
 
     new_tree = req("POST", f"/repos/{REPO}/git/trees", {"base_tree": base_tree, "tree": tree})
-    msg = "feat(ningyao): 宁姚 harness v0.15.0（桌面操控 computer use + speak 朗读 + ocr 认字）"
+    msg = "feat(ningyao): 宁姚 harness v0.16.0（待办小账本 todo）"
     nc = req("POST", f"/repos/{REPO}/git/commits", {
         "message": msg, "tree": new_tree["sha"], "parents": [head]})
     req("PATCH", f"/repos/{REPO}/git/refs/heads/main", {"sha": nc["sha"], "force": False})

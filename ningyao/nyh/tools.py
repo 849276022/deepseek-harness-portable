@@ -125,6 +125,18 @@ SCHEMAS = [
             "amount": {"type": "integer"}},
             "required": ["action"]}}},
     {"type": "function", "function": {
+        "name": "todo",
+        "description": ("待办小账本（data/todos.json）。多步任务开工前先 add 列步骤，做完一项 done 勾一项，"
+                        "收尾 clear 清已完成。action: list 看清单；add 加一条（text）；done 勾掉（id，加 undo=true 取消勾）；"
+                        "remove 删一条（id）；clear 清已完成（all=true 清空全部）。"),
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string"},
+            "id": {"type": "integer"},
+            "text": {"type": "string"},
+            "undo": {"type": "boolean"},
+            "all": {"type": "boolean"}},
+            "required": ["action"]}}},
+    {"type": "function", "function": {
         "name": "speak",
         "description": "用这台电脑的语音（SAPI，中文女声 Huihui）把文字读出来。灿宝要「说给我听」时用；会等他听完才返回。",
         "parameters": {"type": "object", "properties": {
@@ -364,6 +376,31 @@ def t_computer(action="", x=None, y=None, x2=None, y2=None, text="", keys="",
     return f"不认识的 action：{a}（可用 shot/read/pos/move/click/double/right/drag/scroll/type/key/windows/focus/fg）"
 
 
+def t_todo(action="", id=None, text="", undo=False, all=False, cfg=None):
+    from . import todos
+    a = str(action or "").strip().lower()
+    if a in ("", "list", "看"):
+        return todos.render()
+    if a == "add":
+        it = todos.add(text)
+        return f"已加 #{it['id']}：{it['text']}\n{todos.render()}"
+    if a == "done":
+        if id is None:
+            return "done 需要 id。"
+        it = todos.done(id, flag=not undo)
+        if not it:
+            return f"没有 #{id} 这条待办。"
+        return ("已取消勾选" if undo else "已完成") + f" #{it['id']}：{it['text']}\n{todos.render()}"
+    if a == "remove":
+        if id is None:
+            return "remove 需要 id。"
+        return (f"已删 #{id}" if todos.remove(id) else f"没有 #{id} 这条待办。")
+    if a == "clear":
+        n = todos.clear(only_done=not all)
+        return f"清掉 {n} 条。" + ("（全部清空）" if all else "（只清已完成的）") + "\n" + todos.render()
+    return f"不认识的 action：{a}（可用 list/add/done/remove/clear）"
+
+
 def t_speak(text, rate=0, cfg=None):
     from . import computer as cu
     n = cu.speak(text, rate=rate)
@@ -566,6 +603,7 @@ DISPATCH = {
     "computer": t_computer,
     "speak": t_speak,
     "ocr": t_ocr,
+    "todo": t_todo,
 }
 
 
