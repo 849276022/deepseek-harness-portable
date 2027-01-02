@@ -10,7 +10,7 @@ REPO = "849276022/deepseek-harness-portable"
 SRC = pathlib.Path(r"H:/ningyao/harness")
 PREFIX = "ningyao/"
 
-SKIP_DIRS = {"data", "runtime", "__pycache__", ".git", "sessions", "dist", ".idea"}
+SKIP_DIRS = {"data", "runtime", "__pycache__", ".git", "sessions", "dist", "build", ".idea"}
 SKIP_FILES = {".index.json"}
 EXTS = {".py", ".md", ".ps1", ".bat", ".gitignore", ".txt", ".json", ".ico", ".png"}
 

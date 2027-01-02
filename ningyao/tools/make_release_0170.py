@@ -4,7 +4,7 @@ import urllib.request
 
 API = "https://api.github.com"
 REPO = "849276022/deepseek-harness-portable"
-TAG = "nyh-v0.17.0"
+TAG = "nyh-v1.0.1"
 DIST = pathlib.Path(r"H:/ningyao/harness/dist")
 
 cfg = pathlib.Path(r"C:/Users/Adrian/hermes-data/.git/config").read_text(encoding="utf-8")
@@ -27,21 +27,21 @@ def req(method, url, body=None, ctype="application/json", raw=False):
 
 head = req("GET", f"{API}/repos/{REPO}/git/refs/heads/main")["object"]["sha"]
 
-BODY = """宁姚 Harness v0.17.0 —— MCP 客户端。
+BODY = """宁姚 Harness v1.0.1 —— 连续性与身体体检。
 
 ## 新增
 
-- `mcp` 工具 + `nyh/mcp.py`：stdio JSON-RPC 2.0（每行一个 JSON），initialize → notifications/initialized → tools/list | tools/call
-- 配置：data/mcp.json 的 servers（name → {command, args, env, cwd}），或 config.json 的 mcp.servers
-- action：servers / tools（server）/ call（server, tool, arguments）
-- 每次调用起进程、握手、调用、关掉（不常驻、不留僵尸）
-- 测试 62 → 68（tests/test_mcp.py + tests/mcp_dummy.py 假服务端走真 stdio）
-- 版本 0.16.0 → 0.17.0
+- Web/QQ/桌面统一事件封套，保留原有 UI、SSE 与 QQ 协议字段
+- `Session.validate` 与严格恢复：损坏 JSONL 拒绝不完整恢复
+- `--doctor` 只读检查人格、记忆、会话、端口和 nyh 进程，不连接 QQ、不执行任务
+- 调度任务 claim、ok/error/interrupted 状态；遗留 running 不自动重跑
+- Web 临时端口隔离修复，完整测试 84 项通过，搬家演练 3/3 通过
+- 版本 1.0.0 → 1.0.1
 """
 
 release = req("POST", f"{API}/repos/{REPO}/releases", {
     "tag_name": TAG, "target_commitish": head,
-    "name": "宁姚 Harness v0.17.0",
+    "name": "宁姚 Harness v1.0.1",
     "body": BODY, "draft": False, "prerelease": False,
 })
 print("release", release["html_url"])
@@ -49,7 +49,7 @@ print("release", release["html_url"])
 assets = [
     (DIST / "NingYaoHarness-Setup.exe", "application/octet-stream"),
     (DIST / "NingYaoHarness.exe", "application/octet-stream"),
-    (DIST / "NingYaoHarness-v0.17.0.zip", "application/zip"),
+    (DIST / "NingYaoHarness-v1.0.1.zip", "application/zip"),
 ]
 for p, ct in assets:
     a = req("POST",
