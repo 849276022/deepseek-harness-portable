@@ -105,6 +105,40 @@ SCHEMAS = [
             "max_chars": {"type": "integer", "description": "最多返回字符，默认 4000"}},
             "required": ["url"]}}},
     {"type": "function", "function": {
+        "name": "computer",
+        "description": ("操控这台 Windows 桌面（截屏/鼠标/键盘/窗口/读屏文字）。action 可选："
+                        "shot 截屏存 PNG 返回路径；read 读屏文字（默认 UIA 读控件文本，mode=ocr 用 OCR 认屏）；"
+                        "pos 当前鼠标位置；move 移到 x,y；click 左键点 x,y；double 双击；right 右键；"
+                        "drag 从 x,y 拖到 x2,y2；scroll 滚轮 amount（±120 的倍数）；"
+                        "type 输入 text（中文可）；key 按组合键 keys（如 ctrl+c、enter、alt+tab、win+d）；"
+                        "windows 列窗口；focus 聚焦标题含 title 的窗口；fg 当前前台窗口。"),
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string"},
+            "x": {"type": "integer"}, "y": {"type": "integer"},
+            "x2": {"type": "integer"}, "y2": {"type": "integer"},
+            "text": {"type": "string"},
+            "keys": {"type": "string"},
+            "title": {"type": "string"},
+            "region": {"type": "array", "items": {"type": "integer"},
+                       "description": "截屏区域 [x,y,w,h]，可选"},
+            "mode": {"type": "string", "description": "read 用：uia / ocr"},
+            "amount": {"type": "integer"}},
+            "required": ["action"]}}},
+    {"type": "function", "function": {
+        "name": "speak",
+        "description": "用这台电脑的语音（SAPI，中文女声 Huihui）把文字读出来。灿宝要「说给我听」时用；会等他听完才返回。",
+        "parameters": {"type": "object", "properties": {
+            "text": {"type": "string"},
+            "rate": {"type": "integer", "description": "-10~10，默认 0"}},
+            "required": ["text"]}}},
+    {"type": "function", "function": {
+        "name": "ocr",
+        "description": "识别图片里的文字（tesseract，中文+英文）。看截图、看灿宝发来的图片附件里的字时用。",
+        "parameters": {"type": "object", "properties": {
+            "path": {"type": "string"},
+            "lang": {"type": "string", "description": "默认 chi_sim+eng"}},
+            "required": ["path"]}}},
+    {"type": "function", "function": {
         "name": "self_edit",
         "description": "改 nyh 自己的代码（nyh/ 或 tests/ 下的 .py）：old 必须唯一命中，改完自动跑测试，失败自动回滚。",
         "parameters": {"type": "object", "properties": {
@@ -272,6 +306,80 @@ def t_delegate(task, model="", cfg=None):
 def t_self_edit(rel_path, old, new, cfg=None):
     from . import selfmod
     return selfmod.t_self_edit(rel_path, old, new, cfg=cfg)
+
+
+def t_computer(action="", x=None, y=None, x2=None, y2=None, text="", keys="",
+               title="", region=None, mode="", amount=0, cfg=None):
+    from . import computer as cu
+    a = str(action or "").strip().lower()
+    if a in ("shot", "screenshot", "截屏"):
+        p = cu.screenshot(region=region)
+        w, h = cu.screen_size()
+        return f"已截屏 {w}x{h}：{p}"
+    if a in ("read", "读屏"):
+        if mode == "ocr":
+            t = cu.read_screen(region=region)
+        elif mode == "uia":
+            t = cu.uia_text()
+        else:
+            t = cu.uia_text() or cu.read_screen(region=region)
+        return _clip(t or "（没读到文字）", _limit(cfg))
+    if a == "pos":
+        return f"鼠标位置：{cu.position()}"
+    if a == "move":
+        if x is None or y is None:
+            return "move 需要 x 和 y。"
+        return f"鼠标已移到 {cu.move(x, y)}"
+    if a in ("click", "double", "right"):
+        button = "right" if a == "right" else "left"
+        cu.click(button=button, double=(a == "double"), x=x, y=y)
+        return f"{'右键' if button == 'right' else ('双击' if a == 'double' else '左键')}点击完成，光标在 {cu.position()}"
+    if a == "drag":
+        if None in (x, y, x2, y2):
+            return "drag 需要 x,y,x2,y2。"
+        cu.drag(x, y, x2, y2)
+        return f"已从 ({x},{y}) 拖到 ({x2},{y2})"
+    if a == "scroll":
+        cu.scroll(amount)
+        return f"已滚动 {amount}"
+    if a == "type":
+        if not text:
+            return "type 需要 text。"
+        cu.type_text(text)
+        return f"已输入 {len(text)} 个字符"
+    if a == "key":
+        if not keys:
+            return "key 需要 keys，例如 ctrl+c / enter / alt+tab。"
+        cu.press(keys)
+        return f"已按 {keys}"
+    if a == "windows":
+        ws = cu.windows()
+        return "\n".join(f"- {w['title']}  (pid {w['pid']})" for w in ws[:40]) or "（没有可见窗口）"
+    if a == "focus":
+        w = cu.focus(title)
+        return f"已聚焦：{w['title']} (pid {w['pid']})" if w else f"没找到标题含「{title}」的窗口"
+    if a == "fg":
+        f = cu.foreground()
+        return f"前台窗口：{f['title']} (pid {f['pid']})" if f else "拿不到前台窗口"
+    return f"不认识的 action：{a}（可用 shot/read/pos/move/click/double/right/drag/scroll/type/key/windows/focus/fg）"
+
+
+def t_speak(text, rate=0, cfg=None):
+    from . import computer as cu
+    n = cu.speak(text, rate=rate)
+    return f"已朗读 {n} 字。"
+
+
+def t_ocr(path, lang="chi_sim+eng", cfg=None):
+    from . import computer as cu
+    p = _resolve(path)
+    if not p.exists():
+        return f"图片不存在：{p}"
+    try:
+        t = cu.ocr(p, lang=lang or "chi_sim+eng")
+    except Exception as e:
+        return f"OCR 失败：{type(e).__name__}: {e}"
+    return _clip(t or "（没认出文字）", _limit(cfg))
 
 
 def t_skill_view(name, cfg=None):
@@ -455,6 +563,9 @@ DISPATCH = {
     "skill_view": t_skill_view,
     "web_search": t_web_search,
     "web_fetch": t_web_fetch,
+    "computer": t_computer,
+    "speak": t_speak,
+    "ocr": t_ocr,
 }
 
 
